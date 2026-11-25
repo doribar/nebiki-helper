@@ -133,7 +133,7 @@ test("14. 平日の祝前日17時以降は金土", () => {
   }
 });
 
-test("15. 旧仕様の金曜17時履歴を金土として比較に利用", () => {
+test("15. 旧仕様の金曜17時履歴を金曜単体の比較に利用", () => {
   const records = [
     makeRecord({ date: "2026-06-26", actualWeekday: "金", actualWeekdayGroup: "金土日", count: 10 }),
     makeRecord({ date: "2026-07-03", actualWeekday: "金", actualWeekdayGroup: "金土日", count: 12 }),
@@ -151,7 +151,8 @@ test("15. 旧仕様の金曜17時履歴を金土として比較に利用", () =>
     count: 12,
   });
   assert.equal(recommendation.status, "ready");
-  assert.equal(recommendation.comparisonMode, "fallback_group");
+  assert.equal(recommendation.comparisonMode, "weekday");
+  assert.equal(recommendation.nextHolidayWeekdayReference?.weekday, "金");
   assert.equal(recommendation.matchedRecords.length, 3);
 });
 
@@ -380,7 +381,7 @@ test("注意10. 三連休中日は15時が金土日、17時以降が専用グル
   }
 });
 
-test("注意11. 既存文言・表示位置・注意デザインを維持", () => {
+test("注意11. 新しい中日案内と旧データの文言・位置・デザインを確認", () => {
   const weather = resolveWeatherInputForDiscount(
     { hourlyForecasts: createDefaultHourlyForecasts(), afterRainSky: null },
     "17",
@@ -391,7 +392,8 @@ test("注意11. 既存文言・表示位置・注意デザインを維持", () =
     discountTime: "17",
     weather,
   });
-  assert.equal(guide.referenceText, "7月の通常の日曜夜と金曜・土曜夜の中間を基準に考えて");
+  assert.equal(guide.referenceText, "7月の金曜日と日曜日の中間の17時を基準に考えて");
+  assert.match(guide.nextHolidayReferenceNotice ?? "", /金曜日と日曜日の中間/u);
   assert.equal(
     DAY_BEFORE_HOLIDAY_NOTICE_TEXT,
     "明日は祝日のため、金曜日・土曜日と同じ基準になっています。",

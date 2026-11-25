@@ -37,6 +37,7 @@ import {
   buildProductionAnalysis,
   buildSessionAnalysisCalendarContext,
   buildSessionCalendarContextFromSnapshot,
+  hasCapturedNextHolidayReference,
   chooseBestAnalysisWeatherContext,
   mergeProductionAnalyses,
   normalizeAnalysisCalendarContext,
@@ -579,6 +580,9 @@ function normalizeReview19Snapshot(
           // not from the version that happens to be loading it now.
           applyObonRule: supportsObonCalendarRule(cloned.session.appVersion),
           applyLongHolidayRule: false,
+          applyNextHolidayReferenceRule: Object.values(cloned.areas).some(({ areaCountDecisionBasis: basis }) =>
+            hasCapturedNextHolidayReference(basis),
+          ),
           areaDecisionBases: Object.values(cloned.areas).map((area) => ({
             areaId: area.areaId,
             basis: area.areaCountDecisionBasis,

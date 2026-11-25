@@ -407,9 +407,9 @@ await test("natural weekday and holiday/Obon calculation reference remain separa
   for (const [date, natural, kind, reference] of [
     ["2026-10-01", 4, "actual_weekday", 4],
     ["2026-11-03", 2, "holiday", 0],
-    ["2026-11-02", 1, "day_before_holiday", null],
-    ["2026-10-11", 0, "three_day_holiday_middle", 0],
-    ["2026-05-04", 1, "long_holiday_middle", null],
+    ["2026-11-02", 1, "next_holiday_weekday", 5],
+    ["2026-10-11", 0, "three_day_holiday_middle", null],
+    ["2026-05-04", 1, "next_holiday_weekday", 5],
     ["2026-08-13", 4, "obon", 0],
   ] as const) {
     const saved = active(date, 6);

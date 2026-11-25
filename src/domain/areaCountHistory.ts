@@ -10,11 +10,13 @@ import type {
   DiscountTime,
   HumanEvaluationDetails,
   HolidayBeforeNormalWeekdayReference,
+  OrdinaryWeekdayReference,
   WeekdayBaseLabel,
 } from "./types";
 import { normalizeDemandCycle } from "./demandCycle.ts";
 import {
   addDaysToDateString,
+  getNextHolidayWeekdayReference,
   isDayBeforeJapaneseHoliday,
   isHolidayBeforeNormalWeekday,
   isJapaneseHolidayOrObserved,
@@ -28,6 +30,7 @@ import {
   normalizeAnalysisCalendarContext,
   normalizeAnalysisWeatherContext,
   normalizeHolidayBeforeNormalWeekdayReference,
+  normalizeOrdinaryWeekdayReference,
 } from "./analysisMetadata.ts";
 import type {
   AnalysisCalendarContext,
@@ -54,6 +57,7 @@ export type AreaCountDecisionBasis = {
   /** Captured fallback membership when a special calendar label is ambiguous. */
   comparisonWeekdayGroup?: ActualWeekdayGroup;
   comparisonMode?: AreaCountComparisonMode;
+  nextHolidayWeekdayReference?: OrdinaryWeekdayReference;
   threeDayHolidayMiddleReference?: AreaCountRecommendation["threeDayHolidayMiddleReference"];
   holidayBeforeNormalWeekdayReference?: HolidayBeforeNormalWeekdayReference;
   sampleSize: number;
@@ -151,18 +155,21 @@ export type AreaCountRecommendation = {
   actualWeekdayGroup?: ActualWeekdayGroup;
   comparisonWeekdayGroup?: ActualWeekdayGroup;
   comparisonMode?: AreaCountComparisonMode;
+  nextHolidayWeekdayReference?: OrdinaryWeekdayReference;
   holidayBeforeNormalWeekdayReference?: HolidayBeforeNormalWeekdayReference;
   threeDayHolidayMiddleReference?: {
     /** Legacy 火木日 evidence; never reused for the current 日月火 group. */
     fireThursdaySundaySampleSize?: number;
-    fridaySaturdaySampleSize: number;
+    fridaySaturdaySampleSize?: number;
     fireThursdaySundayMedianCount?: number;
     /** Missing keeps the original 火木日 interpretation of saved evidence. */
     sundayFallbackWeekdayGroup?: "日月火";
     sundayMondayTuesdaySampleSize?: number;
     sundayMondayTuesdayMedianCount?: number;
     fridaySaturdayMedianCount?: number;
-    adoptedSource: "both" | "日" | "火木日" | "日月火" | "金土" | "none";
+    /** For the standalone Friday side. Missing preserves the old 金土 basis. */
+    fridayReference?: OrdinaryWeekdayReference;
+    adoptedSource: "both" | "日" | "火木日" | "日月火" | "金" | "金土" | "none";
     /** Captured only for the Sunday-first rule; missing keeps legacy evidence. */
     sundayReference?: {
       source: "weekday" | "fallback_group";
@@ -848,14 +855,17 @@ function normalizeThreeDayHolidayMiddleReference(
   const fridaySaturdaySampleSize = normalizeNonNegativeInteger(
     source.fridaySaturdaySampleSize,
   );
+  const fridayReference = normalizeOrdinaryWeekdayReference(source.fridayReference);
   if (
     (fireThursdaySundaySampleSize === undefined && !hasCurrentSundayFallback) ||
     (source.adoptedSource === "日月火" && !hasCurrentSundayFallback) ||
-    fridaySaturdaySampleSize === undefined ||
+    (fridaySaturdaySampleSize === undefined && fridayReference?.weekday !== "金") ||
+    (source.adoptedSource === "金" && fridayReference?.weekday !== "金") ||
     (source.adoptedSource !== "both" &&
       source.adoptedSource !== "日" &&
       source.adoptedSource !== "火木日" &&
       source.adoptedSource !== "日月火" &&
+      source.adoptedSource !== "金" &&
       source.adoptedSource !== "金土" &&
       source.adoptedSource !== "none")
   ) {
@@ -863,7 +873,7 @@ function normalizeThreeDayHolidayMiddleReference(
   }
   return {
     ...(fireThursdaySundaySampleSize !== undefined ? { fireThursdaySundaySampleSize } : {}),
-    fridaySaturdaySampleSize,
+    ...(fridaySaturdaySampleSize !== undefined ? { fridaySaturdaySampleSize } : {}),
     fireThursdaySundayMedianCount: normalizeNonNegativeNumber(
       source.fireThursdaySundayMedianCount,
     ),
@@ -877,6 +887,7 @@ function normalizeThreeDayHolidayMiddleReference(
     fridaySaturdayMedianCount: normalizeNonNegativeNumber(
       source.fridaySaturdayMedianCount,
     ),
+    ...(fridayReference?.weekday === "金" ? { fridayReference } : {}),
     adoptedSource: source.adoptedSource,
     ...(source.sundayReference !== undefined
       ? { sundayReference: normalizeThreeDayHolidaySundayReference(source.sundayReference) }
@@ -898,6 +909,9 @@ export function normalizeAreaCountDecisionBasis(
   if (sampleSize === undefined || requiredSampleSize === undefined) return undefined;
   const holidayReference = normalizeHolidayBeforeNormalWeekdayReference(
     basis.holidayBeforeNormalWeekdayReference,
+  );
+  const nextHolidayReference = normalizeOrdinaryWeekdayReference(
+    basis.nextHolidayWeekdayReference,
   );
 
   let decreaseAdjustment: AreaCountDecisionBasis["decreaseAdjustment"];
@@ -951,6 +965,7 @@ export function normalizeAreaCountDecisionBasis(
       ? { comparisonWeekdayGroup: basis.comparisonWeekdayGroup }
       : {}),
     comparisonMode: isComparisonMode(basis.comparisonMode) ? basis.comparisonMode : undefined,
+    ...(nextHolidayReference ? { nextHolidayWeekdayReference: nextHolidayReference } : {}),
     ...(holidayReference ? { holidayBeforeNormalWeekdayReference: holidayReference } : {}),
     threeDayHolidayMiddleReference: normalizeThreeDayHolidayMiddleReference(
       basis.threeDayHolidayMiddleReference,
@@ -1003,6 +1018,9 @@ export function buildAreaCountDecisionBasis(params: {
       ? { comparisonWeekdayGroup: params.recommendation.comparisonWeekdayGroup }
       : {}),
     comparisonMode: params.recommendation.comparisonMode,
+    ...(params.recommendation.nextHolidayWeekdayReference
+      ? { nextHolidayWeekdayReference: { ...params.recommendation.nextHolidayWeekdayReference } }
+      : {}),
     ...(params.recommendation.holidayBeforeNormalWeekdayReference
       ? { holidayBeforeNormalWeekdayReference: { ...params.recommendation.holidayBeforeNormalWeekdayReference } }
       : {}),
@@ -1609,6 +1627,7 @@ type ReferenceRecords = {
   fallbackSampleSize: number;
   forceFallbackWeekdayGroup: boolean;
   hasValidReference: boolean;
+  nextHolidayWeekdayReference?: OrdinaryWeekdayReference;
   holidayBeforeNormalWeekdayReference?: HolidayBeforeNormalWeekdayReference;
   threeDayHolidayMiddleReference?: NonNullable<
     AreaCountRecommendation["threeDayHolidayMiddleReference"]
@@ -1734,21 +1753,27 @@ function getGuardedReferenceMedian(params: {
   };
 }
 
-function isOrdinarySundayReferenceRecord(record: AreaCountRecord): boolean {
+function isOrdinaryWeekdayReferenceRecord(
+  record: AreaCountRecord,
+  weekday: OrdinaryWeekdayReference["weekday"],
+  excludeObon: boolean,
+): boolean {
   const calendar = record.calendarContext;
   // Follow the same captured/version-aware Obon boundary as normalization.
   // This selects candidates only and never reclassifies the saved record.
   const applyObonRule = calendar
     ? calendar.isObon === true || calendar.calendarCondition === "obon"
     : supportsObonCalendarRule(record.appVersion);
-  return record.actualWeekday === "日" &&
-    inferWeekdayLabelFromDate(record.date) === "日" &&
-    getRecordCalculationWeekdayGroup(record) === getActualComparisonWeekdayGroup(0, record.discountTime) &&
+  return record.actualWeekday === weekday &&
+    inferWeekdayLabelFromDate(record.date) === weekday &&
+    getRecordCalculationWeekdayGroup(record) === getActualComparisonWeekdayGroup(
+      actualWeekdayLabelToNumber(weekday), record.discountTime,
+    ) &&
     !isJapaneseHolidayOrObserved(record.date) &&
     !isDayBeforeJapaneseHoliday(record.date) &&
     !isThreeDayHolidayMiddle(record.date) &&
     !isLongHolidayMiddle(record.date) &&
-    !(applyObonRule && isObonDate(record.date)) &&
+    !((excludeObon || applyObonRule) && isObonDate(record.date)) &&
     (!calendar || (
       calendar.calendarCondition === "ordinary" &&
       !calendar.isHoliday && !calendar.isDayBeforeHoliday &&
@@ -1756,25 +1781,97 @@ function isOrdinarySundayReferenceRecord(record: AreaCountRecord): boolean {
     ));
 }
 
-function getOrdinarySundayReference(params: {
+function getOrdinaryWeekdayReference(params: {
   shortRecords: AreaCountRecord[];
   longRecords: AreaCountRecord[];
   areaId: AreaId;
   discountTime: AreaCountDiscountTime;
-}): ReferenceRecords {
-  const ordinarySundayRecords = params.shortRecords.filter(isOrdinarySundayReferenceRecord);
-  const ordinarySundayLongRecords = params.longRecords === params.shortRecords
-    ? ordinarySundayRecords
-    : params.longRecords.filter(isOrdinarySundayReferenceRecord);
+}, weekday: OrdinaryWeekdayReference["weekday"], excludeObon = false): ReferenceRecords {
+  const matches = (record: AreaCountRecord) =>
+    isOrdinaryWeekdayReferenceRecord(record, weekday, excludeObon);
+  const ordinaryRecords = params.shortRecords.filter(matches);
+  const ordinaryLongRecords = params.longRecords === params.shortRecords
+    ? ordinaryRecords
+    : params.longRecords.filter(matches);
   return getReferenceRecords({
-    shortRecords: ordinarySundayRecords,
-    longRecords: ordinarySundayLongRecords,
+    shortRecords: ordinaryRecords,
+    longRecords: ordinaryLongRecords,
     areaId: params.areaId,
     discountTime: params.discountTime,
-    actualWeekday: "日",
-    fallbackWeekdayGroup: getActualComparisonWeekdayGroup(0, params.discountTime),
+    actualWeekday: weekday,
+    fallbackWeekdayGroup: getActualComparisonWeekdayGroup(
+      actualWeekdayLabelToNumber(weekday), params.discountTime,
+    ),
     forceFallbackWeekdayGroup: false,
   });
+}
+
+function captureOrdinaryWeekdayReference(
+  weekday: OrdinaryWeekdayReference["weekday"],
+  reference: ReferenceRecords,
+  median?: ReferenceMedian,
+): OrdinaryWeekdayReference {
+  return {
+    weekday,
+    adopted: Boolean(median),
+    sampleSize: reference.weekdaySampleSize,
+    requiredSampleSize: REQUIRED_SAMPLE_SIZE,
+    shortSampleSize: reference.matchedRecords.length,
+    longSampleSize: reference.longMatchedRecords.length,
+    ...(median ? {
+      medianCount: median.adoptedMedianCount,
+      shortMedianCount: median.shortMedianCount,
+      longMedianCount: median.longMedianCount,
+      medianDownGuardApplied: median.medianDownGuardApplied,
+    } : {}),
+  };
+}
+
+function getNextHolidayReference(
+  params: Parameters<typeof getOrdinaryWeekdayReference>[0],
+  weekday: OrdinaryWeekdayReference["weekday"],
+): { reference: ReferenceRecords; referenceMedian?: ReferenceMedian } {
+  const reference = getOrdinaryWeekdayReference(params, weekday, true);
+  const referenceMedian = reference.hasValidReference
+    ? getGuardedReferenceMedian({
+        shortRecords: reference.matchedRecords,
+        longRecords: reference.longMatchedRecords,
+        comparisonMode: "weekday",
+      })
+    : undefined;
+  return {
+    reference: {
+      ...reference,
+      comparisonMode: "weekday",
+      nextHolidayWeekdayReference: captureOrdinaryWeekdayReference(
+        weekday, reference, referenceMedian,
+      ),
+    },
+    referenceMedian,
+  };
+}
+
+/** 保存した単曜日の採用根拠だけを表示する。 */
+export function getNextHolidayWeekdayReferenceDetailLines(
+  reference: OrdinaryWeekdayReference,
+  role?: "friday_side",
+): string[] {
+  const label = reference.weekday === "金" ? "金曜" : "日曜";
+  const lines = [
+    `通常の${label}の記録：${reference.sampleSize}/${reference.requiredSampleSize}件`,
+  ];
+  if (!reference.adopted) {
+    lines.push(`基準不足：通常の${label}は${reference.requiredSampleSize}件必要です。`);
+    return lines;
+  }
+  const formatMedian = (value: number | undefined) =>
+    value === undefined ? "数値未保存" : `${value}個`;
+  lines.push(
+    `${label}の短期中央値：${formatMedian(reference.shortMedianCount)}（直近${reference.shortSampleSize}件）`,
+    `${label}の長期中央値：${formatMedian(reference.longMedianCount)}（最大${reference.longSampleSize}件）`,
+    `${role === "friday_side" ? "金曜側は" : ""}通常の${label}単体を採用：${formatMedian(reference.medianCount)}${reference.medianDownGuardApplied ? "（下振れガード適用）" : ""}。`,
+  );
+  return lines;
 }
 
 function getHolidayBeforeNormalWeekdayReference(params: {
@@ -1784,7 +1881,7 @@ function getHolidayBeforeNormalWeekdayReference(params: {
   discountTime: "15" | "17";
   fallbackReference: ReferenceRecords;
 }): { reference: ReferenceRecords; referenceMedian?: ReferenceMedian } {
-  const sundayReference = getOrdinarySundayReference(params);
+  const sundayReference = getOrdinaryWeekdayReference(params, "日");
   const useSundayWeekday = sundayReference.comparisonMode === "weekday";
   const selectedReference = useSundayWeekday ? sundayReference : params.fallbackReference;
   const referenceMedian = selectedReference.hasValidReference
@@ -1866,6 +1963,7 @@ function getThreeDayHolidayMiddleReference(params: {
   areaId: AreaId;
   discountTime: AreaCountDiscountTime;
   actualWeekday: ActualWeekdayLabel;
+  useOrdinaryFriday: boolean;
 }): { reference: ReferenceRecords; referenceMedian?: ReferenceMedian } {
   const getGroupReference = (fallbackWeekdayGroup: ActualWeekdayGroup) =>
     getReferenceRecords({
@@ -1880,14 +1978,17 @@ function getThreeDayHolidayMiddleReference(params: {
 
   const sundayFallbackWeekdayGroup = params.discountTime === "17" ? "日月火" : "火木日";
   const sundayFallbackReference = getGroupReference(sundayFallbackWeekdayGroup);
-  const fridaySaturdayReference = getGroupReference("金土");
-  const sundayWeekdayReference = getOrdinarySundayReference(params);
+  const fridaySideReference = params.useOrdinaryFriday
+    ? getOrdinaryWeekdayReference(params, "金", true)
+    : getGroupReference("金土");
+  const fridaySideSampleSize = params.useOrdinaryFriday
+    ? fridaySideReference.weekdaySampleSize
+    : fridaySideReference.fallbackSampleSize;
+  const sundayWeekdayReference = getOrdinaryWeekdayReference(params, "日", params.useOrdinaryFriday);
   const useSundayWeekday = sundayWeekdayReference.comparisonMode === "weekday";
   const sundaySideReference = useSundayWeekday
     ? sundayWeekdayReference
     : sundayFallbackReference;
-  const fridaySaturdayValid = fridaySaturdayReference.hasValidReference;
-
   const sundaySideMedian = sundaySideReference.hasValidReference
     ? getGuardedReferenceMedian({
         shortRecords: sundaySideReference.matchedRecords,
@@ -1895,35 +1996,35 @@ function getThreeDayHolidayMiddleReference(params: {
         comparisonMode: useSundayWeekday ? "weekday" : "fallback_group",
       })
     : undefined;
-  const fridaySaturdayMedian = fridaySaturdayValid
+  const fridaySideMedian = fridaySideReference.hasValidReference
     ? getGuardedReferenceMedian({
-        shortRecords: fridaySaturdayReference.matchedRecords,
-        longRecords: fridaySaturdayReference.longMatchedRecords,
-        comparisonMode: "fallback_group",
+        shortRecords: fridaySideReference.matchedRecords,
+        longRecords: fridaySideReference.longMatchedRecords,
+        comparisonMode: params.useOrdinaryFriday ? "weekday" : "fallback_group",
       })
     : undefined;
 
   const adoptedSource =
-    sundaySideMedian && fridaySaturdayMedian
+    sundaySideMedian && fridaySideMedian
       ? "both"
       : sundaySideMedian
         ? useSundayWeekday ? "日" : sundayFallbackWeekdayGroup
-        : fridaySaturdayMedian
-          ? "金土"
+        : fridaySideMedian
+          ? params.useOrdinaryFriday ? "金" : "金土"
           : "none";
   const validReferences = [
     sundaySideMedian
       ? { reference: sundaySideReference, median: sundaySideMedian }
       : null,
-    fridaySaturdayMedian
-      ? { reference: fridaySaturdayReference, median: fridaySaturdayMedian }
+    fridaySideMedian
+      ? { reference: fridaySideReference, median: fridaySideMedian }
       : null,
   ].filter((item): item is { reference: ReferenceRecords; median: ReferenceMedian } => item !== null);
 
   const insufficientReference =
-    sundaySideReference.fallbackSampleSize >= fridaySaturdayReference.fallbackSampleSize
+    sundaySideReference.fallbackSampleSize >= fridaySideSampleSize
       ? sundaySideReference
-      : fridaySaturdayReference;
+      : fridaySideReference;
   const matchedRecords = validReferences.length > 0
     ? validReferences
         .flatMap((item) => item.reference.matchedRecords)
@@ -1967,7 +2068,7 @@ function getThreeDayHolidayMiddleReference(params: {
         useSundayWeekday
           ? sundayWeekdayReference.weekdaySampleSize
           : sundayFallbackReference.fallbackSampleSize,
-        fridaySaturdayReference.fallbackSampleSize,
+        fridaySideSampleSize,
       ),
       forceFallbackWeekdayGroup: true,
       hasValidReference: validReferences.length > 0,
@@ -1984,8 +2085,14 @@ function getThreeDayHolidayMiddleReference(params: {
             ? undefined
             : sundaySideMedian?.adoptedMedianCount,
         }),
-        fridaySaturdaySampleSize: fridaySaturdayReference.fallbackSampleSize,
-        fridaySaturdayMedianCount: fridaySaturdayMedian?.adoptedMedianCount,
+        ...(params.useOrdinaryFriday ? {
+          fridayReference: captureOrdinaryWeekdayReference(
+            "金", fridaySideReference, fridaySideMedian,
+          ),
+        } : {
+          fridaySaturdaySampleSize: fridaySideSampleSize,
+          fridaySaturdayMedianCount: fridaySideMedian?.adoptedMedianCount,
+        }),
         adoptedSource,
         sundayReference: {
           source: useSundayWeekday ? "weekday" : "fallback_group",
@@ -2028,12 +2135,15 @@ export function getThreeDayHolidayMiddleReferenceDetailLines(
   const sundaySideMedian = usesSundayWeekday
     ? sunday?.medianCount
     : sundayFallbackMedianCount;
+  const friday = reference.fridayReference;
+  const fridaySideLabel = friday ? "通常の金曜" : "金土";
+  const fridaySideMedian = friday ? friday.medianCount : reference.fridaySaturdayMedianCount;
   const medianCount = reference.adoptedSource === "both"
-    ? sundaySideMedian !== undefined && reference.fridaySaturdayMedianCount !== undefined
-      ? (sundaySideMedian + reference.fridaySaturdayMedianCount) / 2
+    ? sundaySideMedian !== undefined && fridaySideMedian !== undefined
+      ? (sundaySideMedian + fridaySideMedian) / 2
       : undefined
-    : reference.adoptedSource === "金土"
-      ? reference.fridaySaturdayMedianCount
+    : reference.adoptedSource === "金土" || reference.adoptedSource === "金"
+      ? fridaySideMedian
       : reference.adoptedSource === "日" || reference.adoptedSource === "火木日" || reference.adoptedSource === "日月火"
         ? sundaySideMedian
         : undefined;
@@ -2065,14 +2175,25 @@ export function getThreeDayHolidayMiddleReferenceDetailLines(
             ]),
       ]
     : [`${sundayFallbackGroup}の記録：${sundayFallbackSampleSize}/${requiredSampleSize}件${showMedian(sundayFallbackMedianCount, sundayFallbackSampleSize)}`];
-  lines.push(`金土の記録：${reference.fridaySaturdaySampleSize}/${requiredSampleSize}件${showMedian(reference.fridaySaturdayMedianCount, reference.fridaySaturdaySampleSize)}`);
+  if (friday) {
+    lines.unshift("基準：金曜日と日曜日の中間");
+    lines.push(...getNextHolidayWeekdayReferenceDetailLines(friday, "friday_side"));
+  } else {
+    const oldFridaySaturdaySampleSize = reference.fridaySaturdaySampleSize ?? 0;
+    lines.push(`金土の記録：${oldFridaySaturdaySampleSize}/${requiredSampleSize}件${showMedian(reference.fridaySaturdayMedianCount, oldFridaySaturdaySampleSize)}`);
+  }
+  const adoptedLabel = reference.adoptedSource === "日"
+    ? "通常の日曜"
+    : reference.adoptedSource === "金"
+      ? "通常の金曜"
+      : reference.adoptedSource;
   lines.push(reference.adoptedSource === "none"
-    ? "三連休中日は、日曜側と金土を別々に集計し、有効な基準ができるまで従来の履歴不足扱いにします。"
+    ? `三連休中日は、日曜側と${fridaySideLabel}を別々に集計し、有効な基準ができるまで従来の履歴不足扱いにします。`
     : reference.adoptedSource === "both"
       ? medianCount === undefined
-        ? `${sundaySideLabel}と金土を50対50で合成します（合成基準の数値未保存）。`
-        : `${sundaySideLabel}と金土を50対50で合成し、採用基準を${medianCount}個とします。`
-      : `${reference.adoptedSource === "日" ? "通常の日曜" : reference.adoptedSource}だけに有効な基準があるため${medianCount === undefined ? "、その基準を採用します（数値未保存）" : `、${medianCount}個を採用します`}。`);
+        ? `${sundaySideLabel}と${fridaySideLabel}を50対50で合成します（合成基準の数値未保存）。`
+        : `${sundaySideLabel}と${fridaySideLabel}を50対50で合成し、採用基準を${medianCount}個とします。`
+      : `${adoptedLabel}だけに有効な基準があるため${medianCount === undefined ? "、その基準を採用します（数値未保存）" : `、${medianCount}個を採用します`}。`);
   return lines;
 }
 
@@ -2250,6 +2371,7 @@ export function getAreaCountRecommendation(params: {
   const discountTime = params.discountTime as AreaCountDiscountTime;
   const date = params.date as string;
   const actualWeekday = getActualWeekdayLabel(params.weekday);
+  const nextHolidaySelection = getNextHolidayWeekdayReference(date, discountTime);
   const useLongHolidayMiddleReference =
     discountTime === "17" && isLongHolidayMiddle(date);
   // Override today's reference only. Historical record grouping/normalization
@@ -2297,6 +2419,14 @@ export function getAreaCountRecommendation(params: {
   // comparison-condition selection takes the latest 16/52 records below.
   const shortReferenceRecords = historicalRecords;
   const longReferenceRecords = historicalRecords;
+  const nextHolidayResult = nextHolidaySelection === "friday" || nextHolidaySelection === "sunday"
+    ? getNextHolidayReference({
+        shortRecords: shortReferenceRecords,
+        longRecords: longReferenceRecords,
+        areaId,
+        discountTime,
+      }, nextHolidaySelection === "friday" ? "金" : "日")
+    : null;
   const middleReferenceResult = actualWeekdayGroup === "三連休中日"
     ? getThreeDayHolidayMiddleReference({
         shortRecords: shortReferenceRecords,
@@ -2304,6 +2434,7 @@ export function getAreaCountRecommendation(params: {
         areaId,
         discountTime,
         actualWeekday,
+        useOrdinaryFriday: nextHolidaySelection === "friday_sunday_middle",
       })
     : null;
   const standardReference = getReferenceRecords({
@@ -2329,7 +2460,8 @@ export function getAreaCountRecommendation(params: {
           fallbackReference: standardReference,
         })
       : null;
-  const reference: ReferenceRecords = middleReferenceResult?.reference ??
+  const reference: ReferenceRecords = nextHolidayResult?.reference ??
+    middleReferenceResult?.reference ??
     holidayReferenceResult?.reference ??
     (useHolidayBeforeNormalWeekdayReference
       ? {
@@ -2342,6 +2474,7 @@ export function getAreaCountRecommendation(params: {
   const matchedRecords = reference.matchedRecords.map(cloneAreaCountRecord);
   const { comparisonMode } = reference;
   const holidayReference = reference.holidayBeforeNormalWeekdayReference;
+  const nextHolidayReference = reference.nextHolidayWeekdayReference;
   // Obon-only final days retain their existing group rule, separate from the
   // legal-holiday Sunday-first evidence. Missing old evidence stays missing.
   const comparisonGroupEvidence = comparisonMode === "holiday_before_normal_weekday" &&
@@ -2372,6 +2505,7 @@ export function getAreaCountRecommendation(params: {
       actualWeekdayGroup,
       ...comparisonGroupEvidence,
       comparisonMode,
+      ...(nextHolidayReference ? { nextHolidayWeekdayReference: nextHolidayReference } : {}),
       threeDayHolidayMiddleReference: middleReference,
       ...(holidayReference ? { holidayBeforeNormalWeekdayReference: holidayReference } : {}),
       ...(discountTime === "17" ? { decreaseRecommendation } : {}),
@@ -2382,31 +2516,38 @@ export function getAreaCountRecommendation(params: {
             ...getThreeDayHolidayMiddleReferenceDetailLines(middleReference, requiredSampleSize),
             `今回の${count}個も、判定後に履歴へ保存されます。`,
           ]
-        : holidayReference
+        : nextHolidayReference
           ? [
               `今日の曜日：${actualWeekday}`,
-              ...getHolidayBeforeNormalWeekdayReferenceDetailLines(holidayReference),
+              ...getNextHolidayWeekdayReferenceDetailLines(nextHolidayReference),
               `今回の${count}個も、判定後に履歴へ保存されます。`,
             ]
-          : [
-            `今日の曜日：${actualWeekday}`,
-            `同じ曜日の記録：${reference.weekdaySampleSize}/${requiredSampleSize}件`,
-            `暫定グループ（${comparisonWeekdayGroup}）の記録：${reference.fallbackSampleSize}/${requiredSampleSize}件`,
-            useHolidayBeforeNormalWeekdayReference
-              ? useObonReference
-                ? "今日はお盆で明日は平日のため、日曜日と同じ残数基準で判定します。"
-                : "今日は祝日で明日は平日のため、日曜日と同じ残数基準で判定します。"
-              : reference.forceFallbackWeekdayGroup
-                ? useObonReference
-                  ? "お盆のため、通常曜日データではなく暫定グループで判定します。"
-                  : "祝日まわりのため、通常曜日データではなく暫定グループで判定します。"
-                : "同じエリア・同じ時刻・同じ曜日の記録を優先し、足りない時だけ暫定グループで判定します。",
-            `今回の${count}個も、判定後に履歴へ保存されます。`,
-          ],
+          : holidayReference
+            ? [
+                `今日の曜日：${actualWeekday}`,
+                ...getHolidayBeforeNormalWeekdayReferenceDetailLines(holidayReference),
+                `今回の${count}個も、判定後に履歴へ保存されます。`,
+              ]
+            : [
+                `今日の曜日：${actualWeekday}`,
+                `同じ曜日の記録：${reference.weekdaySampleSize}/${requiredSampleSize}件`,
+                `暫定グループ（${comparisonWeekdayGroup}）の記録：${reference.fallbackSampleSize}/${requiredSampleSize}件`,
+                useHolidayBeforeNormalWeekdayReference
+                  ? useObonReference
+                    ? "今日はお盆で明日は平日のため、日曜日と同じ残数基準で判定します。"
+                    : "今日は祝日で明日は平日のため、日曜日と同じ残数基準で判定します。"
+                  : reference.forceFallbackWeekdayGroup
+                    ? useObonReference
+                      ? "お盆のため、通常曜日データではなく暫定グループで判定します。"
+                      : "祝日まわりのため、通常曜日データではなく暫定グループで判定します。"
+                    : "同じエリア・同じ時刻・同じ曜日の記録を優先し、足りない時だけ暫定グループで判定します。",
+                `今回の${count}個も、判定後に履歴へ保存されます。`,
+              ],
     };
   }
 
-  const referenceMedian = middleReferenceResult?.referenceMedian ??
+  const referenceMedian = nextHolidayResult?.referenceMedian ??
+    middleReferenceResult?.referenceMedian ??
     holidayReferenceResult?.referenceMedian ?? getGuardedReferenceMedian({
     shortRecords: matchedRecords,
     longRecords: reference.longMatchedRecords,
@@ -2425,9 +2566,13 @@ export function getAreaCountRecommendation(params: {
   });
   const middleReference = reference.threeDayHolidayMiddleReference;
   const comparisonConditionLine = comparisonMode === "weekday"
-    ? `比較条件：同じ曜日（${actualWeekday}）`
+    ? nextHolidayReference
+      ? `比較条件：通常の${nextHolidayReference.weekday === "金" ? "金曜" : "日曜"}単体`
+      : `比較条件：同じ曜日（${actualWeekday}）`
     : comparisonMode === "three_day_holiday_middle"
-      ? middleReference?.adoptedSource === "both"
+      ? middleReference?.fridayReference
+        ? "比較条件：金曜日と日曜日の中間"
+      : middleReference?.adoptedSource === "both"
         ? `比較条件：${middleReference.sundayReference?.source === "weekday" ? "通常の日曜" : middleReference.sundayFallbackWeekdayGroup ?? "火木日"}と金曜・土曜の中間`
         : `比較条件：${middleReference?.adoptedSource === "日" ? "通常の日曜" : middleReference?.adoptedSource === "金土" ? "金曜・土曜" : middleReference?.sundayFallbackWeekdayGroup ?? "火木日"}（有効な基準のみ採用）`
       : comparisonMode === "holiday_before_normal_weekday"
@@ -2439,6 +2584,8 @@ export function getAreaCountRecommendation(params: {
         : `比較条件：暫定グループ（${comparisonWeekdayGroup}）`;
   const referenceSelectionLines = comparisonMode === "three_day_holiday_middle" && middleReference
     ? getThreeDayHolidayMiddleReferenceDetailLines(middleReference, requiredSampleSize)
+    : nextHolidayReference
+      ? getNextHolidayWeekdayReferenceDetailLines(nextHolidayReference)
     : holidayReference
       ? getHolidayBeforeNormalWeekdayReferenceDetailLines(holidayReference)
       : [
@@ -2534,6 +2681,7 @@ export function getAreaCountRecommendation(params: {
     actualWeekdayGroup,
     ...comparisonGroupEvidence,
     comparisonMode,
+    ...(nextHolidayReference ? { nextHolidayWeekdayReference: nextHolidayReference } : {}),
     threeDayHolidayMiddleReference: middleReference,
     ...(holidayReference ? { holidayBeforeNormalWeekdayReference: holidayReference } : {}),
     medianCount,

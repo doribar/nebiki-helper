@@ -235,6 +235,19 @@ export type ActualWeekdayGroup =
   | "金土"
   | "三連休中日"
   | "翌日平日祝日";
+/** 保存した単曜日の採用根拠。実曜日や従来のグループ分類とは別に扱う。 */
+export type OrdinaryWeekdayReference = {
+  weekday: "金" | "日";
+  adopted: boolean;
+  sampleSize: number;
+  requiredSampleSize: number;
+  shortSampleSize: number;
+  longSampleSize: number;
+  medianCount?: number;
+  shortMedianCount?: number;
+  longMedianCount?: number;
+  medianDownGuardApplied?: boolean;
+};
 /** Captured adoption evidence; missing means the Sunday-first rule was not recorded. */
 export type HolidayBeforeNormalWeekdayReference = {
   source: "weekday" | "fallback_group";
@@ -316,6 +329,7 @@ export type WeekdayBaseInfo = {
 export type BasisGuideDisplay = {
   eveningComfortRelief?: EveningComfortReliefAnalysis;
   noticeText?: string;
+  nextHolidayReferenceNotice?: string;
   weekdaySummaryText?: string;
   weekdayDetailLines?: string[];
   bonusSummaryText?: string;

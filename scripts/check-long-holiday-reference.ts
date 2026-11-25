@@ -83,13 +83,13 @@ const paramsFor = (date: string, discountTime: DiscountTime = "17") => ({
   date, weekday: weekday(date), discountTime,
 });
 const newReference = {
-  kind: "long_holiday_middle",
-  comparisonMode: "weekday_group",
-  referenceWeekday: null,
-  referenceWeekdayGroup: "金土",
+  kind: "next_holiday_weekday",
+  comparisonMode: "weekday",
+  referenceWeekday: 5,
+  referenceWeekdayGroup: null,
   referenceDiscountTime: "17",
-  reason: "long_holiday_middle",
-  referenceText: "金曜日・土曜日の17時を基準に考えて",
+  reason: "next_holiday_weekday",
+  referenceText: "金曜日の17時を基準に考えて",
 };
 
 function makeRecord(date: string, count: number, discountTime: DiscountTime = "17", demandCycle: DemandCycle = "normal"): AreaCountRecord {
@@ -133,6 +133,7 @@ function calendar(date: string, basis?: AreaCountDecisionBasis, applyLongHoliday
     sessionStartedAt: `${date}T17:00:00+09:00`,
     manualWeekdayOverride: false,
     applyLongHolidayRule,
+    applyNextHolidayReferenceRule: applyLongHolidayRule === false ? false : undefined,
     areaDecisionBases: [{ areaId: "bento_men", basis }],
   });
   assert.ok(result);
@@ -186,10 +187,10 @@ function reviewWithSnapshot(value: DailySessionSnapshot) {
 
 test("9/19–24は初日・最終日を除き9/20–22だけを長期連休内部日にする", () => {
   const expected = [
-    ["2026-09-19", false, "actual_weekday", "金土"],
-    ["2026-09-20", true, "long_holiday_middle", "金土"],
-    ["2026-09-21", true, "long_holiday_middle", "金土"],
-    ["2026-09-22", true, "long_holiday_middle", "金土"],
+    ["2026-09-19", false, "next_holiday_weekday", "金土"],
+    ["2026-09-20", true, "next_holiday_weekday", "金土"],
+    ["2026-09-21", true, "next_holiday_weekday", "金土"],
+    ["2026-09-22", true, "next_holiday_weekday", "金土"],
     ["2026-09-23", false, "holiday", "日月火"],
     ["2026-09-24", false, "actual_weekday", "水木"],
   ] as const;
@@ -202,12 +203,12 @@ test("9/19–24は初日・最終日を除き9/20–22だけを長期連休内�
   assert.equal(isJapaneseHolidayOrObserved("2026-09-22"), true, "国民の休日を含む");
 });
 
-test("9/21・22の個別量context・共通ラベル・案内・保存metadataは同じ金土17時", () => {
+test("9/21・22の個別量context・共通ラベル・案内・保存metadataは同じ金曜17時", () => {
   for (const date of ["2026-09-21", "2026-09-22"]) {
     for (const demandCycle of ["normal", "summer"] as const) {
       const reference = getIndividualAmountReferenceContext(paramsFor(date));
       assert.deepEqual(reference, newReference);
-      const expectedLabel = "9月・金曜日・土曜日・17時";
+      const expectedLabel = "9月・金曜日・17時";
       assert.equal(formatReferenceConditionLabel({ date, reference, demandCycle }), expectedLabel);
       assert.equal(getReferenceConditionLabel({ ...paramsFor(date), demandCycle }), expectedLabel);
       const weather = resolveWeatherInputForDiscount({ hourlyForecasts: createDefaultHourlyForecasts(), afterRainSky: null }, "17");
@@ -215,18 +216,19 @@ test("9/21・22の個別量context・共通ラベル・案内・保存metadata�
       assert.equal(guide.referenceText, `9月の${newReference.referenceText}`);
       assert.equal(guide.referenceConditionLabel, expectedLabel);
       const result = recommendation(date, history(2026, "17", demandCycle), "17", demandCycle);
-      assert.equal(result.comparisonMode, "fallback_group");
+      assert.equal(result.comparisonMode, "weekday");
       assert.equal(result.actualWeekdayGroup, "金土");
-      assert.equal(result.medianCount, 20);
+      assert.equal(result.medianCount, 30);
       const basis = buildAreaCountDecisionBasis({ recommendation: result, evaluationSource: "history" });
       const context = calendar(date, basis);
       assert.equal(context.actualWeekday, getActualWeekdayLabel(weekday(date)));
       assert.equal(context.isHoliday, true);
       assert.equal(context.calendarCondition, "holiday");
       assert.deepEqual(context.individualAmountReference[0], { ...newReference, sessionStartedAt: `${date}T17:00:00+09:00` });
-      assert.equal(context.areaCountReference[0]?.comparisonMode, "fallback_group");
-      assert.equal(context.areaCountReference[0]?.referenceWeekdayGroup, "金土");
-      assert.equal(context.areaCountReference[0]?.reason, "fallback_weekday_group_history");
+      assert.equal(context.areaCountReference[0]?.comparisonMode, "weekday");
+      assert.equal(context.areaCountReference[0]?.referenceWeekday, "金");
+      assert.equal(context.areaCountReference[0]?.referenceWeekdayGroup, null);
+      assert.equal(context.areaCountReference[0]?.reason, "next_holiday_weekday_history");
     }
   }
 });
@@ -241,14 +243,15 @@ test("9/23最終日は祝日の日曜基準と翌日平日祝日の中央値を�
   assert.ok(result.matchedRecords.every((record) => record.actualWeekdayGroup === "火木日"));
 });
 
-test("ちょうど4日の連休は2日目・3日目だけが対象", () => {
+test("ちょうど4日の連休は初日・途中が新基準、最終日は既存祝日基準", () => {
   // 2026/5/3(日)–5/6(振替休日)に前日の土曜が接続するため5日。
   // 2027/5/1(土)–5/5(水祝)も5日。2025/5/3(土)–5/6(火振替)は4日。
   assert.deepEqual(["2025-05-02", "2025-05-03", "2025-05-04", "2025-05-05", "2025-05-06", "2025-05-07"].map(isLongHolidayMiddle), [false, false, true, true, false, false]);
-  assert.deepEqual(["2025-05-04", "2025-05-05"].map((date) => getIndividualAmountReferenceContext(paramsFor(date))), [newReference, newReference]);
+  assert.deepEqual(["2025-05-03", "2025-05-04", "2025-05-05"].map((date) => getIndividualAmountReferenceContext(paramsFor(date))), [newReference, newReference, newReference]);
+  assert.equal(getIndividualAmountReferenceContext(paramsFor("2025-05-06")).kind, "holiday");
 });
 
-test("土曜3件が十分でも内部17時は金曜3件と合算し、土曜単体中央値を使わない", () => {
+test("土曜3件が十分でも内部17時は金曜3件だけを使う", () => {
   for (const date of ["2028-05-06", "2029-05-05"]) {
     assert.equal(isLongHolidayMiddle(date), true);
     assert.equal(isJapaneseHolidayOrObserved(addDaysToDateString(date, 1)), false);
@@ -259,35 +262,36 @@ test("土曜3件が十分でも内部17時は金曜3件と合算し、土曜単�
       const records = history(Number(date.slice(0, 4)), "17", demandCycle);
       const result = recommendation(date, records, "17", demandCycle);
       assert.equal(result.status, "ready");
-      assert.equal(result.comparisonMode, "fallback_group");
+      assert.equal(result.comparisonMode, "weekday");
       assert.equal(result.actualWeekdayGroup, "金土");
-      assert.equal(result.sampleSize, 6);
-      assert.equal(result.medianCount, 20);
-      assert.deepEqual([...new Set(result.matchedRecords.map((record) => record.actualWeekday))].sort(), ["土", "金"]);
+      assert.equal(result.sampleSize, 3);
+      assert.equal(result.medianCount, 30);
+      assert.deepEqual([...new Set(result.matchedRecords.map((record) => record.actualWeekday))], ["金"]);
       assert.equal(buildAreaCountDecisionBasis({ recommendation: result }).actualWeekdayGroup, "金土");
     }
   }
 });
 
-test("金土履歴不足を同曜日履歴で補わず、夏の金土履歴は共通参照する", () => {
+test("金曜履歴不足を同曜日履歴で補わず、夏の金曜履歴は共通参照する", () => {
   const date = "2026-09-21";
   const records = history(2026).filter((record) => record.actualWeekday === "月");
   const result = recommendation(date, records);
   assert.equal(result.status, "insufficient");
-  assert.equal(result.comparisonMode, "fallback_group");
+  assert.equal(result.comparisonMode, "weekday");
   assert.equal(result.actualWeekdayGroup, "金土");
   assert.equal(result.sampleSize, 0);
   assert.equal(result.medianCount, undefined);
   const stored = calendar(date, buildAreaCountDecisionBasis({ recommendation: result }));
-  assert.equal(stored.areaCountReference[0]?.referenceWeekdayGroup, "金土");
+  assert.equal(stored.areaCountReference[0]?.referenceWeekday, "金");
+  assert.equal(stored.areaCountReference[0]?.referenceWeekdayGroup, null);
   assert.equal(stored.areaCountReference[0]?.reason, "insufficient_history");
   records.push(...history(2026, "17", "summer"));
   const shared = recommendation(date, records);
   assert.equal(shared.status, "ready");
-  assert.equal(shared.comparisonMode, "fallback_group");
+  assert.equal(shared.comparisonMode, "weekday");
   assert.equal(shared.actualWeekdayGroup, "金土");
-  assert.equal(shared.medianCount, 20);
-  assert.ok(shared.matchedRecords.every((record) => record.actualWeekday === "金" || record.actualWeekday === "土"));
+  assert.equal(shared.medianCount, 30);
+  assert.ok(shared.matchedRecords.every((record) => record.actualWeekday === "金"));
   assert.ok(shared.matchedRecords.every((record) => record.demandCycle === "summer"));
 });
 
@@ -305,18 +309,19 @@ test("三連休は通常日曜優先の中間referenceを使い、前後日に�
     assert.equal(result.threeDayHolidayMiddleReference?.sundayReference?.weekdaySampleSize, 3);
     assert.equal(result.threeDayHolidayMiddleReference?.sundayReference?.medianCount, 30);
     assert.equal(result.threeDayHolidayMiddleReference?.fireThursdaySundayMedianCount, undefined);
-    assert.equal(result.threeDayHolidayMiddleReference?.fridaySaturdayMedianCount, 20);
-    assert.equal(result.medianCount, 25);
+    const usesFriday = discountTime === "17" || discountTime === "19";
+    assert.equal(usesFriday ? result.threeDayHolidayMiddleReference?.fridayReference?.medianCount : result.threeDayHolidayMiddleReference?.fridaySaturdayMedianCount, usesFriday ? 30 : 20);
+    assert.equal(result.medianCount, usesFriday ? 30 : 25);
   }
-  assert.equal(getIndividualAmountReferenceContext(paramsFor("2026-07-19", "15")).kind, "actual_weekday");
+  assert.equal(getIndividualAmountReferenceContext(paramsFor("2026-07-19", "15")).referenceWeekday, 0);
 });
 
-test("単独祝日・祝日前日・通常平日・土日・お盆だけの日は従来reference", () => {
+test("長期連休の外でも翌日休みを選び、お盆だけでは休日とみなさない", () => {
   for (const [date, kind] of [
-    ["2026-11-03", "holiday"], ["2026-11-02", "day_before_holiday"],
-    ["2026-09-25", "actual_weekday"], ["2026-09-26", "actual_weekday"],
+    ["2026-11-03", "holiday"], ["2026-11-02", "next_holiday_weekday"],
+    ["2026-09-25", "next_holiday_weekday"], ["2026-09-26", "next_holiday_weekday"],
     ["2026-09-27", "actual_weekday"], ["2026-08-13", "obon"],
-    ["2026-08-14", "obon"], ["2026-08-15", "obon"], ["2026-08-16", "obon"],
+    ["2026-08-14", "next_holiday_weekday"], ["2026-08-15", "next_holiday_weekday"], ["2026-08-16", "obon"],
   ]) {
     assert.equal(isLongHolidayMiddle(date!), false, date);
     assert.equal(getIndividualAmountReferenceContext(paramsFor(date!)).kind, kind, date);
@@ -336,13 +341,13 @@ test("不正日付を対象にせず、年またぎの正月休みを架空の4�
   assert.equal(isThreeDayHolidayMiddle("2027-01-02"), true);
 });
 
-test("内部日の15・18:30・19:30・20:30は十分な土曜単体履歴を維持", () => {
+test("内部日の15時は日曜、18:30・19:30・20:30の単体履歴は従来の土曜", () => {
   for (const date of ["2028-05-06", "2029-05-05"]) {
     for (const discountTime of ["15", "18", "19", "20"] as const) {
       const result = recommendation(date, history(Number(date.slice(0, 4)), discountTime), discountTime);
       assert.equal(result.comparisonMode, "weekday");
       assert.equal(result.sampleSize, 3);
-      assert.equal(result.medianCount, 10);
+      assert.equal(result.medianCount, discountTime === "15" ? 30 : 10);
       assert.notEqual(getIndividualAmountReferenceContext(paramsFor(date, discountTime)).kind, "long_holiday_middle");
     }
   }
@@ -352,7 +357,7 @@ test("applyLongHolidayRule:falseは旧個別referenceを再現し、保存済み
   for (const [date, oldKind, referenceWeekday] of [
     ["2026-09-21", "holiday", 0], ["2026-09-22", "holiday", 0], ["2028-05-06", "actual_weekday", 6],
   ] as const) {
-    const old = getIndividualAmountReferenceContext({ ...paramsFor(date), applyLongHolidayRule: false });
+    const old = getIndividualAmountReferenceContext({ ...paramsFor(date), applyLongHolidayRule: false, applyNextHolidayReferenceRule: false });
     assert.equal(old.kind, oldKind);
     assert.equal(old.referenceWeekday, referenceWeekday);
     assert.equal(old.referenceWeekdayGroup, null);
@@ -462,14 +467,16 @@ test("旧夜枠reference・履歴比較・履歴不足条件48条件は完成61�
   assert.equal(hash(values), GOLDEN_NIGHTS);
 });
 
-test("15時16条件は長期連休ルールを広げず、新fallbackと履歴不足を正しく示す", () => {
+test("15時16条件は休日続きの日曜候補と従来の最終日を分け、履歴不足なら採用値を作らない", () => {
   for (const date of goldenDates) for (const demandCycle of ["normal", "summer"] as const) {
     const params = paramsFor(date, "15"), result = recommendation(date, [], "15", demandCycle);
     const group = date === "2026-09-24" ? "水木" : "金土日";
     assert.equal(getAreaCountComparisonWeekdayGroup(params), group, date);
     assert.equal(result.status, "insufficient"); assert.equal(result.sampleSize, 0); assert.equal(result.requiredSampleSize, 3);
     assert.equal(result.actualWeekdayGroup, date === "2026-09-23" ? "翌日平日祝日" : group);
-    assert.equal(result.comparisonMode, date === "2026-09-23" ? "holiday_before_normal_weekday" : "fallback_group");
+    const during = date !== "2026-09-23" && date !== "2026-09-24";
+    assert.equal(result.comparisonMode, during ? "weekday" : date === "2026-09-23" ? "holiday_before_normal_weekday" : "fallback_group");
+    assert.equal(result.nextHolidayWeekdayReference?.weekday, during ? "日" : undefined);
     assert.equal(result.medianCount, undefined); assert.equal(result.suggestedEvaluation, undefined); assert.equal(result.areaRateAdjustment, undefined);
     assert.notEqual(getIndividualAmountReferenceContext(params).kind, "long_holiday_middle");
   }

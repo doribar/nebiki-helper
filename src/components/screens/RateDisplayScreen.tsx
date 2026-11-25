@@ -21,12 +21,19 @@ import { JudgeHintDialog, ManualAreaJudgeHint } from "../common/JudgeHintDialog"
 import {
   DayBeforeHolidayNotice,
   HolidayBeforeNormalWeekdayNotice,
+  NextHolidayReferenceNotice,
   ThreeDayHolidayMiddleNotice,
 } from "../common/DayBeforeHolidayNotice";
 import { useSwipeToSkip } from "../../hooks/useSwipeToSkip";
 import { getFinalTimeInstructionSteps } from "../../domain/discount";
 import { AreaCountCorrectionPanel } from "../common/AreaCountCorrectionPanel.tsx";
-import { evaluationText, getHolidayBeforeNormalWeekdayReferenceDetailLines, getThreeDayHolidayMiddleReferenceDetailLines, type AreaCountDecisionBasis } from "../../domain/areaCountHistory.ts";
+import {
+  evaluationText,
+  getHolidayBeforeNormalWeekdayReferenceDetailLines,
+  getNextHolidayWeekdayReferenceDetailLines,
+  getThreeDayHolidayMiddleReferenceDetailLines,
+  type AreaCountDecisionBasis,
+} from "../../domain/areaCountHistory.ts";
 import { getAreaCountBoundaryHint } from "../../domain/areaCountBoundaryHint.ts";
 import { AreaCountStatusPanel } from "../common/AreaCountStatusPanel.tsx";
 import type { AreaDecreaseDisplayContext } from "../../domain/areaDecreaseDisplay.ts";
@@ -44,6 +51,7 @@ type RateDisplayScreenProps = {
   demandCycle?: DemandCycle;
   basisGuide: {
     noticeText?: string;
+    nextHolidayReferenceNotice?: string;
     weekdaySummaryText?: string;
     weekdayDetailLines?: string[];
     bonusSummaryText?: string;
@@ -343,6 +351,9 @@ export function RateDisplayScreen({
   const manyColor = "#ff0000";
   const normalColor = "#008000";
   const productAmountReferenceText = basisGuide.referenceConditionLabel.replaceAll("・", " ");
+  const nextHolidayHistoryLines = areaCountDecisionBasis?.nextHolidayWeekdayReference
+    ? getNextHolidayWeekdayReferenceDetailLines(areaCountDecisionBasis.nextHolidayWeekdayReference)
+    : null;
   const areaCountBoundaryHint = getAreaCountBoundaryHint({
     discountTime,
     areaCount,
@@ -502,6 +513,32 @@ export function RateDisplayScreen({
         decreaseAdjustment={areaCountDecisionBasis?.decreaseAdjustment}
         decreaseDisplayContext={decreaseDisplayContext}
       />
+
+      {nextHolidayHistoryLines ? (
+        <details
+          aria-label="翌日休日の履歴基準"
+          onTouchStart={(event) => {
+            event.stopPropagation();
+            cancelSwipeGesture();
+          }}
+          style={{
+            border: "1px solid #cbd5e1",
+            borderRadius: 10,
+            padding: "9px 11px",
+            marginBottom: 12,
+            background: "#f8fafc",
+            color: "#334155",
+            fontSize: 14,
+            lineHeight: 1.6,
+            overflowWrap: "anywhere",
+          }}
+        >
+          <summary style={{ fontWeight: 800, cursor: "pointer" }}>翌日休日の履歴基準</summary>
+          <div style={{ marginTop: 6 }}>
+            {nextHolidayHistoryLines.map((line) => <div key={line}>{line}</div>)}
+          </div>
+        </details>
+      ) : null}
 
       {areaCountDecisionBasis?.comparisonMode === "three_day_holiday_middle" &&
         areaCountDecisionBasis.threeDayHolidayMiddleReference ? (
@@ -837,13 +874,15 @@ export function RateDisplayScreen({
               )}
             </div>
 
-            <DayBeforeHolidayNotice visible={showDayBeforeHolidayNotice} />
-            <ThreeDayHolidayMiddleNotice
-              visible={showThreeDayHolidayMiddleNotice}
-            />
-            <HolidayBeforeNormalWeekdayNotice
-              visible={showHolidayBeforeNormalWeekdayNotice}
-            />
+            {basisGuide.nextHolidayReferenceNotice ? (
+              <NextHolidayReferenceNotice text={basisGuide.nextHolidayReferenceNotice} />
+            ) : (
+              <>
+                <DayBeforeHolidayNotice visible={showDayBeforeHolidayNotice} />
+                <ThreeDayHolidayMiddleNotice visible={showThreeDayHolidayMiddleNotice} />
+                <HolidayBeforeNormalWeekdayNotice visible={showHolidayBeforeNormalWeekdayNotice} />
+              </>
+            )}
 
             {currentRateInstructionStep ? (
               <RateInstructionCard

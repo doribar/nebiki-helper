@@ -124,10 +124,10 @@ const referenceCases: ReferenceCase[] = [
   { name: "summer manual weekday override", date: "2026-09-08", weekday: 4, discountTime: "17", demandCycle: "summer", kind: "actual_weekday", expected: "9月・木曜日・17時" },
   { name: "normal holiday", date: "2026-01-01", weekday: 4, discountTime: "15", demandCycle: "normal", kind: "holiday", expected: "1月・日曜日・15時" },
   { name: "summer holiday", date: "2026-01-01", weekday: 4, discountTime: "17", demandCycle: "summer", kind: "holiday", expected: "1月・日曜日・17時" },
-  { name: "day before holiday", date: "2026-02-10", weekday: 2, discountTime: "15", demandCycle: "normal", kind: "day_before_holiday", expected: "2月・金曜日・土曜日・15時" },
+  { name: "day before holiday", date: "2026-02-10", weekday: 2, discountTime: "15", demandCycle: "normal", kind: "next_holiday_weekday", expected: "2月・金曜日・15時" },
   { name: "Obon", date: "2026-08-13", weekday: 4, discountTime: "17", demandCycle: "summer", kind: "obon", expected: "8月・日曜日・17時" },
-  { name: "normal three day holiday middle", date: "2026-01-11", weekday: 0, discountTime: "17", demandCycle: "normal", kind: "three_day_holiday_middle", expected: "1月・日曜日・金曜日・土曜日・中間・17時" },
-  { name: "summer three day holiday middle", date: "2026-01-11", weekday: 0, discountTime: "17", demandCycle: "summer", kind: "three_day_holiday_middle", expected: "1月・日曜日・金曜日・土曜日・中間・17時" },
+  { name: "normal three day holiday middle", date: "2026-01-11", weekday: 0, discountTime: "17", demandCycle: "normal", kind: "three_day_holiday_middle", expected: "1月・金曜日と日曜日の中間・17時" },
+  { name: "summer three day holiday middle", date: "2026-01-11", weekday: 0, discountTime: "17", demandCycle: "summer", kind: "three_day_holiday_middle", expected: "1月・金曜日と日曜日の中間・17時" },
 ];
 
 for (const fixture of referenceCases) {

@@ -30,6 +30,7 @@ import type {
   HumanEvaluationScale,
   HumanEvaluationScore9,
   HolidayBeforeNormalWeekdayReference,
+  OrdinaryWeekdayReference,
   Review19DayCheckSnapshot,
   Review19AreaEvaluation,
   Review19AreaSnapshot,
@@ -43,6 +44,7 @@ export type CalendarIndividualAmountReference =
 
 export type CalendarAreaCountReferenceReason =
   | "same_weekday_history"
+  | "next_holiday_weekday_history"
   | "fallback_weekday_group_history"
   | "three_day_holiday_middle_history"
   | "holiday_before_normal_weekday_history"
@@ -58,16 +60,22 @@ export type CalendarAreaCountReference = {
   type:
     | "weekday"
     | "weekday_group"
+    | "composite_weekdays"
     | "composite_weekday_groups"
     | "composite_weekday_and_group"
     | "unavailable";
   referenceWeekday: ActualWeekdayLabel | null;
+  /** Captured standalone sides of a composite, in allocation order. */
+  referenceWeekdays?: ActualWeekdayLabel[];
   referenceWeekdayGroup: ActualWeekdayGroup | null;
   referenceWeekdayGroups: ActualWeekdayGroup[];
   comparisonMode: AreaCountComparisonMode | null;
   reason: CalendarAreaCountReferenceReason;
   /** Present only when the adopted Sunday/fallback source was captured. */
   holidayBeforeNormalWeekdayReference?: HolidayBeforeNormalWeekdayReference;
+  nextHolidayWeekdayReference?: OrdinaryWeekdayReference;
+  /** Present for the standalone-Friday version of a three-day comparison. */
+  fridayReference?: OrdinaryWeekdayReference;
 };
 
 /**
@@ -221,6 +229,7 @@ const AREA_COUNT_COMPARISON_MODES: AreaCountComparisonMode[] = [
 ];
 const AREA_REFERENCE_REASONS: CalendarAreaCountReferenceReason[] = [
   "same_weekday_history",
+  "next_holiday_weekday_history",
   "fallback_weekday_group_history",
   "three_day_holiday_middle_history",
   "holiday_before_normal_weekday_history",
@@ -329,6 +338,7 @@ function normalizeIndividualAmountReference(
     kind === "three_day_holiday_middle" ||
     kind === "long_holiday_middle" ||
     kind === "day_before_holiday" ||
+    kind === "next_holiday_weekday" ||
     kind === "holiday" ||
     kind === "obon" ||
     kind === "actual_weekday";
@@ -339,6 +349,11 @@ function normalizeIndividualAmountReference(
     comparisonMode === "weekday";
   const referenceWeekday = raw.referenceWeekday;
   const referenceWeekdayGroup = raw.referenceWeekdayGroup;
+  const referenceWeekdays = Array.isArray(raw.referenceWeekdays) &&
+    raw.referenceWeekdays.length === 2 &&
+    raw.referenceWeekdays[0] === 5 && raw.referenceWeekdays[1] === 0
+    ? [5, 0] as [5, 0]
+    : undefined;
   if (
     !validKind ||
     !validComparisonMode ||
@@ -348,6 +363,12 @@ function normalizeIndividualAmountReference(
         Number(referenceWeekday) > 6)) ||
     (referenceWeekdayGroup !== null &&
       !WEEKDAY_BASE_LABELS.includes(referenceWeekdayGroup as WeekdayBaseLabel)) ||
+    (raw.referenceWeekdays !== undefined &&
+      (!referenceWeekdays || comparisonMode !== "three_day_holiday_middle" ||
+        referenceWeekday !== null || referenceWeekdayGroup !== null)) ||
+    (kind === "next_holiday_weekday" &&
+      (comparisonMode !== "weekday" || (referenceWeekday !== 0 && referenceWeekday !== 5) ||
+        referenceWeekdayGroup !== null)) ||
     !isDiscountTime(raw.referenceDiscountTime) ||
     raw.reason !== kind ||
     typeof raw.referenceText !== "string" ||
@@ -364,6 +385,7 @@ function normalizeIndividualAmountReference(
     comparisonMode,
     referenceWeekday: referenceWeekday as number | null,
     referenceWeekdayGroup: referenceWeekdayGroup as WeekdayBaseLabel | null,
+    ...(referenceWeekdays ? { referenceWeekdays } : {}),
     referenceDiscountTime: raw.referenceDiscountTime,
     reason: kind,
     referenceText: raw.referenceText,
@@ -417,10 +439,66 @@ export function normalizeHolidayBeforeNormalWeekdayReference(
   };
 }
 
+/** Preserve an explicitly captured ordinary weekday side, never derive it from current rules. */
+export function normalizeOrdinaryWeekdayReference(
+  raw: unknown,
+): OrdinaryWeekdayReference | undefined {
+  if (!isObject(raw)) return undefined;
+  const nonNegativeInteger = (value: unknown): value is number =>
+    typeof value === "number" && Number.isInteger(value) && value >= 0;
+  if (
+    (raw.weekday !== "金" && raw.weekday !== "日") ||
+    typeof raw.adopted !== "boolean" ||
+    !nonNegativeInteger(raw.sampleSize) ||
+    !nonNegativeInteger(raw.requiredSampleSize) ||
+    !nonNegativeInteger(raw.shortSampleSize) ||
+    !nonNegativeInteger(raw.longSampleSize)
+  ) return undefined;
+  const medianFields = ["medianCount", "shortMedianCount", "longMedianCount"] as const;
+  const medians: Pick<OrdinaryWeekdayReference, typeof medianFields[number]> = {};
+  for (const field of medianFields) {
+    const value = raw[field];
+    if (typeof value === "number" && Number.isFinite(value) && value >= 0) {
+      medians[field] = value;
+    }
+  }
+  return {
+    weekday: raw.weekday,
+    adopted: raw.adopted,
+    sampleSize: raw.sampleSize,
+    requiredSampleSize: raw.requiredSampleSize,
+    shortSampleSize: raw.shortSampleSize,
+    longSampleSize: raw.longSampleSize,
+    ...medians,
+    ...(typeof raw.medianDownGuardApplied === "boolean"
+      ? { medianDownGuardApplied: raw.medianDownGuardApplied }
+      : {}),
+  };
+}
+
+export function hasCapturedNextHolidayReference(
+  basis: AreaCountDecisionBasis | undefined,
+): boolean {
+  if (basis?.comparisonMode === "weekday") {
+    return normalizeOrdinaryWeekdayReference(basis.nextHolidayWeekdayReference) !== undefined;
+  }
+  if (basis?.comparisonMode === "three_day_holiday_middle") {
+    return normalizeOrdinaryWeekdayReference(
+      basis.threeDayHolidayMiddleReference?.fridayReference,
+    )?.weekday === "金";
+  }
+  return false;
+}
+
 function normalizeAreaCountReference(
   raw: unknown,
 ): CalendarAreaCountReference | null {
   if (!isObject(raw)) return null;
+  const referenceWeekdays = Array.isArray(raw.referenceWeekdays) &&
+    raw.referenceWeekdays.length === 2 &&
+    raw.referenceWeekdays[0] === "金" && raw.referenceWeekdays[1] === "日"
+    ? ["金", "日"] as const
+    : undefined;
   if (
     typeof raw.sessionStartedAt !== "string" ||
     raw.sessionStartedAt.trim() === "" ||
@@ -432,6 +510,7 @@ function normalizeAreaCountReference(
       raw.recommendationStatus !== "disabled") ||
     (raw.type !== "weekday" &&
       raw.type !== "weekday_group" &&
+      raw.type !== "composite_weekdays" &&
       raw.type !== "composite_weekday_groups" &&
       raw.type !== "composite_weekday_and_group" &&
       raw.type !== "unavailable") ||
@@ -455,6 +534,9 @@ function normalizeAreaCountReference(
     (raw.type === "weekday" && !isActualWeekday(raw.referenceWeekday)) ||
     (raw.type === "weekday_group" &&
       !isActualWeekdayGroup(raw.referenceWeekdayGroup)) ||
+    (raw.type === "composite_weekdays" &&
+      (!referenceWeekdays || raw.referenceWeekday !== null || raw.referenceWeekdayGroup !== null ||
+        raw.referenceWeekdayGroups.length !== 0)) ||
     (raw.type === "composite_weekday_groups" &&
       raw.referenceWeekdayGroups.length < 2) ||
     (raw.type === "composite_weekday_and_group" &&
@@ -467,6 +549,10 @@ function normalizeAreaCountReference(
   const holidayReference = normalizeHolidayBeforeNormalWeekdayReference(
     raw.holidayBeforeNormalWeekdayReference,
   );
+  const nextHolidayWeekdayReference = normalizeOrdinaryWeekdayReference(
+    raw.nextHolidayWeekdayReference,
+  );
+  const fridayReference = normalizeOrdinaryWeekdayReference(raw.fridayReference);
   return {
     sessionStartedAt: raw.sessionStartedAt,
     discountTime: raw.discountTime,
@@ -474,6 +560,9 @@ function normalizeAreaCountReference(
     recommendationStatus: raw.recommendationStatus,
     type: raw.type,
     referenceWeekday: raw.referenceWeekday as ActualWeekdayLabel | null,
+    ...(raw.type === "composite_weekdays" && referenceWeekdays
+      ? { referenceWeekdays: [...referenceWeekdays] }
+      : {}),
     referenceWeekdayGroup:
       raw.referenceWeekdayGroup as ActualWeekdayGroup | null,
     referenceWeekdayGroups: [...new Set(
@@ -482,6 +571,8 @@ function normalizeAreaCountReference(
     comparisonMode: raw.comparisonMode as AreaCountComparisonMode | null,
     reason: raw.reason as CalendarAreaCountReferenceReason,
     ...(holidayReference ? { holidayBeforeNormalWeekdayReference: holidayReference } : {}),
+    ...(nextHolidayWeekdayReference ? { nextHolidayWeekdayReference } : {}),
+    ...(fridayReference?.weekday === "金" ? { fridayReference } : {}),
   };
 }
 
@@ -592,6 +683,12 @@ function buildAreaCountReference(params: {
   const holidayReference = normalizeHolidayBeforeNormalWeekdayReference(
     params.basis?.holidayBeforeNormalWeekdayReference,
   );
+  const nextHolidayReference = normalizeOrdinaryWeekdayReference(
+    params.basis?.nextHolidayWeekdayReference,
+  );
+  const fridayReference = normalizeOrdinaryWeekdayReference(
+    params.basis?.threeDayHolidayMiddleReference?.fridayReference,
+  );
   const base = {
     sessionStartedAt: params.sessionStartedAt,
     discountTime: params.discountTime,
@@ -599,6 +696,8 @@ function buildAreaCountReference(params: {
     recommendationStatus: params.basis?.recommendationStatus ?? null,
     comparisonMode,
     ...(holidayReference ? { holidayBeforeNormalWeekdayReference: holidayReference } : {}),
+    ...(nextHolidayReference ? { nextHolidayWeekdayReference: nextHolidayReference } : {}),
+    ...(fridayReference?.weekday === "金" ? { fridayReference } : {}),
   };
 
   if (!params.basis) {
@@ -623,6 +722,19 @@ function buildAreaCountReference(params: {
   }
   const hasSufficientHistory = params.basis.recommendationStatus === "ready";
 
+  if (comparisonMode === "weekday" && nextHolidayReference) {
+    return {
+      ...base,
+      type: "weekday",
+      referenceWeekday: nextHolidayReference.weekday,
+      referenceWeekdayGroup: null,
+      referenceWeekdayGroups: [],
+      reason: hasSufficientHistory && nextHolidayReference.adopted
+        ? "next_holiday_weekday_history"
+        : "insufficient_history",
+    };
+  }
+
   if (
     comparisonMode === "weekday" &&
     isActualWeekday(params.basis.actualWeekday)
@@ -643,6 +755,43 @@ function buildAreaCountReference(params: {
     const middleReference = params.basis.threeDayHolidayMiddleReference;
     const adoptedSource = middleReference?.adoptedSource;
     const sundayFallbackWeekdayGroup = middleReference?.sundayFallbackWeekdayGroup ?? "火木日";
+    if (fridayReference?.weekday === "金") {
+      const sunday = middleReference?.sundayReference;
+      const fridayAdopted = hasSufficientHistory && fridayReference.adopted &&
+        (adoptedSource === "金" || adoptedSource === "both");
+      const sundayAdopted = hasSufficientHistory && sunday?.adopted &&
+        (adoptedSource === "日" || adoptedSource === sundayFallbackWeekdayGroup || adoptedSource === "both");
+      const sundayWeekday = sundayAdopted && sunday?.source === "weekday";
+      const sundayGroup = sundayAdopted && sunday?.source === "fallback_group"
+        ? sundayFallbackWeekdayGroup
+        : null;
+      const reason = "three_day_holiday_middle_history";
+      if (fridayAdopted && sundayWeekday) {
+        return {
+          ...base, type: "composite_weekdays", referenceWeekday: null,
+          referenceWeekdays: ["金", "日"], referenceWeekdayGroup: null,
+          referenceWeekdayGroups: [], reason,
+        };
+      }
+      if (fridayAdopted || sundayWeekday) {
+        return {
+          ...base, type: sundayGroup ? "composite_weekday_and_group" : "weekday",
+          referenceWeekday: fridayAdopted ? "金" : "日", referenceWeekdayGroup: null,
+          referenceWeekdayGroups: sundayGroup ? [sundayGroup] : [], reason,
+        };
+      }
+      if (sundayGroup) {
+        return {
+          ...base, type: "weekday_group", referenceWeekday: null,
+          referenceWeekdayGroup: sundayGroup, referenceWeekdayGroups: [sundayGroup], reason,
+        };
+      }
+      return {
+        ...base, type: "unavailable", referenceWeekday: null,
+        referenceWeekdayGroup: null, referenceWeekdayGroups: [],
+        reason: hasSufficientHistory ? "metadata_not_captured" : "insufficient_history",
+      };
+    }
     // Only captured adoption evidence identifies the new standalone Sunday
     // rule. Legacy bases keep their original 火木日/金土 interpretation.
     if (middleReference?.sundayReference?.source === "weekday" &&
@@ -751,6 +900,8 @@ export function buildSessionAnalysisCalendarContext(params: {
   applyObonRule?: boolean;
   /** Historical reconstruction must not infer the new rule from an old missing context. */
   applyLongHolidayRule?: boolean;
+  /** False for reconstruction of snapshots without captured product guidance. */
+  applyNextHolidayReferenceRule?: boolean;
   areaDecisionBases: readonly {
     areaId: AreaId;
     basis?: AreaCountDecisionBasis;
@@ -765,6 +916,7 @@ export function buildSessionAnalysisCalendarContext(params: {
     discountTime: params.discountTime,
     applyObonRule,
     applyLongHolidayRule: params.applyLongHolidayRule,
+    applyNextHolidayReferenceRule: params.applyNextHolidayReferenceRule,
   });
   const individualAmountReference: CalendarIndividualAmountReference[] = [
     { ...individual, sessionStartedAt: params.sessionStartedAt },
@@ -1621,6 +1773,9 @@ export function buildSessionCalendarContextFromSnapshot(
     // app version that created its session, never from today's app version.
     applyObonRule: supportsObonCalendarRule(snapshot.session.appVersion),
     applyLongHolidayRule: false,
+    applyNextHolidayReferenceRule: areaDecisionBases.some(({ basis }) =>
+      hasCapturedNextHolidayReference(basis),
+    ),
     areaDecisionBases,
   });
 }

@@ -515,7 +515,8 @@ let passed = 0;
       count: 12,
     });
     assert.equal(fridayHolidayRecommendation.status, 'ready');
-    assert.equal(fridayHolidayRecommendation.comparisonMode, 'fallback_group');
+    assert.equal(fridayHolidayRecommendation.comparisonMode, 'weekday');
+    assert.equal(fridayHolidayRecommendation.nextHolidayWeekdayReference?.weekday, '金');
 
     const saturdayHolidayRecommendation = getAreaCountRecommendation({
       records: [
@@ -556,10 +557,13 @@ let passed = 0;
       date: '2028-01-01',
       count: 12,
     });
-    assert.equal(saturdayHolidayRecommendation.status, 'ready');
+    // This Saturday holiday is followed by a Sunday, so Saturday history is not a fallback.
+    assert.equal(saturdayHolidayRecommendation.status, 'insufficient');
     assert.equal(saturdayHolidayRecommendation.comparisonMode, 'weekday');
+    assert.equal(saturdayHolidayRecommendation.nextHolidayWeekdayReference?.weekday, '金');
+    assert.equal(saturdayHolidayRecommendation.nextHolidayWeekdayReference?.sampleSize, 0);
 
-    console.log('PASS: 祝日まわりは金曜祝日を暫定固定、土曜祝日は曜日データ優先で扱う');
+    console.log('PASS: 金曜祝日17時は金曜単体、三連休中日17時は土曜履歴で穴埋めしない');
     passed += 1;
   } catch (error) {
     console.error('FAIL: 祝日まわりの暫定グループ優先ルール');
@@ -625,7 +629,8 @@ let passed = 0;
 
     assert.equal(recommendation.status, 'insufficient');
     assert.equal(recommendation.sampleSize, 2);
-    assert.equal(recommendation.detailLines.some((line) => line.includes('同じ曜日の記録：2/3件')), true);
+    assert.equal(recommendation.nextHolidayWeekdayReference?.weekday, '金');
+    assert.equal(recommendation.nextHolidayWeekdayReference?.sampleSize, 2);
     assert.deepEqual(recommendation.matchedRecords.map((record) => record.date), ['2026-06-12', '2026-06-19']);
     assert.equal(recommendation.matchedRecords.find((record) => record.date === '2026-06-19')?.count, 9);
 

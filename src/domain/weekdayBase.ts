@@ -11,6 +11,7 @@ import type {
 } from "./types";
 import {
   addDaysToDateString,
+  getNextHolidayWeekdayReference,
   isDayBeforeJapaneseHoliday,
   isJapaneseHolidayOrObserved,
   isJapaneseHolidayOrWeekend,
@@ -78,6 +79,7 @@ function getActualWeekdayText(weekday: number): string {
 
 export type IndividualAmountReferenceKind =
   | "three_day_holiday_middle"
+  | "next_holiday_weekday"
   | "long_holiday_middle"
   | "day_before_holiday"
   | "obon"
@@ -93,6 +95,7 @@ export type IndividualAmountReferenceContext = {
   kind: IndividualAmountReferenceKind;
   comparisonMode: IndividualAmountReferenceComparisonMode;
   referenceWeekday: number | null;
+  referenceWeekdays?: [5, 0];
   referenceWeekdayGroup: WeekdayBaseLabel | null;
   referenceDiscountTime: DiscountTime;
   reason: IndividualAmountReferenceKind;
@@ -101,8 +104,7 @@ export type IndividualAmountReferenceContext = {
 
 /**
  * 個別量判断で表示・保存する曜日基準を、同じ優先順位で解決する。
- * 三連休中日（17時以降）→4日以上の連休内部（17時だけ）→お盆→祝日前日→祝日→実曜日。
- * 三連休中日の15時は、従来どおり実曜日を使う。
+ * 翌日休日の運用基準を先に解決し、対象外と旧データには従来の基準を使う。
  */
 export function getIndividualAmountReferenceContext(params: {
   date?: string;
@@ -111,8 +113,36 @@ export function getIndividualAmountReferenceContext(params: {
   applyObonRule?: boolean;
   /** False preserves the old reference when reconstructing missing historical metadata. */
   applyLongHolidayRule?: boolean;
+  applyNextHolidayReferenceRule?: boolean;
 }): IndividualAmountReferenceContext {
   const timeText = getBasisTimeText(params.discountTime);
+  const nextHolidayReference = params.date && params.applyNextHolidayReferenceRule !== false
+    ? getNextHolidayWeekdayReference(params.date, params.discountTime)
+    : null;
+  if (nextHolidayReference === "friday_sunday_middle") {
+    return {
+      kind: "three_day_holiday_middle",
+      comparisonMode: "three_day_holiday_middle",
+      referenceWeekday: null,
+      referenceWeekdays: [5, 0],
+      referenceWeekdayGroup: null,
+      referenceDiscountTime: params.discountTime,
+      reason: "three_day_holiday_middle",
+      referenceText: `金曜日と日曜日の中間の${timeText}を基準に考えて`,
+    };
+  }
+  if (nextHolidayReference) {
+    const referenceWeekday = nextHolidayReference === "friday" ? 5 : 0;
+    return {
+      kind: "next_holiday_weekday",
+      comparisonMode: "weekday",
+      referenceWeekday,
+      referenceWeekdayGroup: null,
+      referenceDiscountTime: params.discountTime,
+      reason: "next_holiday_weekday",
+      referenceText: `${getActualWeekdayText(referenceWeekday)}の${timeText}を基準に考えて`,
+    };
+  }
   const isThreeDayHolidayMiddleDate =
     typeof params.date === "string" && isThreeDayHolidayMiddle(params.date);
   const useThreeDayHolidayMiddleReference =
@@ -216,7 +246,9 @@ function getReferenceWeekdayConditionText(
   reference: IndividualAmountReferenceContext,
 ): string {
   if (reference.kind === "three_day_holiday_middle") {
-    return "日曜日・金曜日・土曜日・中間";
+    return reference.referenceWeekdays
+      ? "金曜日と日曜日の中間"
+      : "日曜日・金曜日・土曜日・中間";
   }
   if (reference.referenceWeekday !== null) {
     return getActualWeekdayText(reference.referenceWeekday);
@@ -257,6 +289,7 @@ export function getReferenceConditionLabel(params: {
   discountTime: DiscountTime;
   demandCycle?: DemandCycle;
   applyObonRule?: boolean;
+  applyNextHolidayReferenceRule?: boolean;
   displayTimeText?: string;
 }): string {
   return formatReferenceConditionLabel({
@@ -1029,6 +1062,7 @@ export function getBasisGuideDisplay(params: {
   weather: ResolvedWeatherInput;
   eveningComfortReliefContext?: EveningComfortReliefContext;
   applyObonRule?: boolean;
+  applyNextHolidayReferenceRule?: boolean;
 }): BasisGuideDisplay {
   const resolved = resolveWeatherEffect(params);
   const individualAmountReference = getIndividualAmountReferenceContext(params);
@@ -1037,10 +1071,23 @@ export function getBasisGuideDisplay(params: {
     params.applyObonRule !== false &&
     typeof params.date === "string" &&
     isObonDate(params.date);
+  const isNextHolidayReference = individualAmountReference.kind === "next_holiday_weekday" ||
+    individualAmountReference.referenceWeekdays !== undefined;
+  const isMiddleDay = params.date !== undefined && isThreeDayHolidayMiddle(params.date);
+  const showNextHolidayReferenceNotice = isNextHolidayReference && params.date !== undefined && (
+    isDayBeforeJapaneseHoliday(params.date) ||
+    isJapaneseHolidayOrObserved(params.date) ||
+    isMiddleDay ||
+    isLongHolidayMiddle(params.date) ||
+    isLongHolidayMiddle(addDaysToDateString(params.date, 1))
+  );
 
   return {
+    ...(showNextHolidayReferenceNotice ? {
+      nextHolidayReferenceNotice: `${isMiddleDay ? "今日は三連休の中日です。" : "明日は休みです。"}商品量は${getReferenceWeekdayConditionText(individualAmountReference)}を基準に判断します。`,
+    } : {}),
     noticeText:
-      showObonNotice
+      showObonNotice && !isNextHolidayReference
         ? individualAmountReference.kind === "three_day_holiday_middle"
           ? "今日はお盆です。三連休中日の基準を優先しています。"
           : "今日はお盆のため、祝日と同じ基準になっています。"

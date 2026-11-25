@@ -185,7 +185,7 @@ test("16. 通常の祝前日17時は金土", () => {
 test("17. 三連休中日17時は既存の50対50中間基準", () => {
   const records = [
     ...normalGroupRecords("17", 10),
-    ...["2026-06-26", "2026-07-03", "2026-07-04"].map((date) => makeRecord({ date, discountTime: "17", count: 20 })),
+    ...["2026-06-26", "2026-07-03", "2026-07-10"].map((date) => makeRecord({ date, discountTime: "17", count: 20 })),
   ];
   const result = recommendation({ date: "2026-07-19", discountTime: "17", records });
   assert.equal(result.comparisonMode, "three_day_holiday_middle");

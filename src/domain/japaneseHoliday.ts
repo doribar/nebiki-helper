@@ -228,5 +228,23 @@ export function isLongHolidayMiddle(dateString: string): boolean {
   );
 }
 
+export type NextHolidayWeekdayReference = "friday" | "sunday" | "friday_sunday_middle";
+
+/** Resolve from the original JST business date, independently of the display clock. */
+export function getNextHolidayWeekdayReference(
+  dateString: string,
+  discountTime: string,
+): NextHolidayWeekdayReference | null {
+  // "19" is already used by the Review19 middle-day history comparison.
+  if (discountTime === "19") {
+    return isThreeDayHolidayMiddle(dateString) ? "friday_sunday_middle" : null;
+  }
+  if (discountTime !== "15" && discountTime !== "17") return null;
+  if (!isJapaneseHolidayOrWeekend(addDaysToDateString(dateString, 1))) return null;
+  if (isNormalWeekday(dateString)) return "friday";
+  if (discountTime === "15") return "sunday";
+  return isThreeDayHolidayMiddle(dateString) ? "friday_sunday_middle" : "friday";
+}
+
 // Reuse the validated date-only weekday at operational restore boundaries.
 export { getWeekday as getCalendarWeekday };

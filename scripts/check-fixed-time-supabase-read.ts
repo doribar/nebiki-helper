@@ -153,7 +153,7 @@ await test("4. fixed-time uses exactly the normal recommendation algorithm", () 
       date: "2027-08-13",
       weekday: 5,
       applyObonRule: true,
-      comparisonMode: "fallback_group" as const,
+      comparisonMode: "weekday" as const,
       actualWeekday: "金" as const,
       actualWeekdayGroup: "金土" as const,
       status: "insufficient" as const,

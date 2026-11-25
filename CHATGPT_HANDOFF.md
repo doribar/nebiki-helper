@@ -1,6 +1,6 @@
-# 値引ヘルパー 現行引継ぎ（2026.8.9-66）
+# 値引ヘルパー 現行引継ぎ（2026.8.9-67）
 
-最終更新: 2026-11-20 JST
+最終更新: 2026-11-23 JST
 
 この文書は、過去の会話を知らない新しいCodexセッションへ、現在の実装状態を渡すためのメモである。恒久的な開発ルールとリリース規則は先に `AGENTS.md` を読む。実コード・型・test・最新変更報告を優先する。
 
@@ -10,14 +10,14 @@
 
 | 項目 | 値 |
 | --- | --- |
-| ZIP | `nebiki-helper-2026.8.9-66.zip` |
-| 成果物workspace root相対path | `outputs/nebiki-helper-2026.8.9-66.zip` |
-| appVersion | `2026.8.9-66` |
-| buildId | `build-20261120-212236-jst` |
+| ZIP | `nebiki-helper-2026.8.9-67.zip` |
+| 成果物workspace root相対path | `outputs/nebiki-helper-2026.8.9-67.zip` |
+| appVersion | `2026.8.9-67` |
+| buildId | `build-20261123-104305-jst` |
 | dataSchemaVersion | `3` |
-| SHA-256 | ZIP外の`.zip.sha256` / `RELEASE_REPORT_2026.8.9-66.md`参照（自己参照回避） |
+| SHA-256 | ZIP外の`.zip.sha256` / `RELEASE_REPORT_2026.8.9-67.md`参照（自己参照回避） |
 
-application rootは`work/areaBoundary66/nebiki-helper`。比較基準は完成65 ZIP `nebiki-helper-2026.8.9-65.zip`（SHA-256 `8daf07d484bc0f3635b0619c3c8b39cc3a54b8d3115783c0d525c8ad0e9f4423`、build `build-20261117-074248-jst`）。66は15時・17時の個別値引率画面に、残数が1個違う場合の自動判定の変化だけを補足する。詳細は`CHANGE_REPORT_2026.8.9-66.md`。
+application rootは`work/holidayReference67/nebiki-helper`。完成66 ZIP `nebiki-helper-2026.8.9-66.zip`（SHA-256 `95977c683e77e5eca1d8f565a82ee6f8c176bae0bb73cd85499186c8409fc01f`）を比較基準とした。翌日休日の15時・17時と、既存の19時三連休中日の参照を変更。詳細は`CHANGE_REPORT_2026.8.9-67.md`。
 
 60の符号付きglobal計算と旧snapshot互換、59注意8項目、58減少率表示、57当日global設定、56最終manyのlate15二段階、55秋商品除外/優先復帰、Done取消線/色、52祝日日曜優先、51時計、50lower期限、49夜枠撤去/Review19、46快適補正、48三連休、schema3/SQL/AGENTS/build方式を保持する。
 
@@ -25,7 +25,7 @@ application rootは`work/areaBoundary66/nebiki-helper`。比較基準は完成65
 
 この作業場所には有効なGit repositoryがない。
 
-- `Get-Location`: `C:\Users\s0a6g\Documents\Codex\2026-09-05\codex-1-agents-md-agents-override-5\work\areaBoundary66\nebiki-helper`
+- `Get-Location`: `C:\Users\s0a6g\Documents\Codex\2026-09-05\codex-1-agents-md-agents-override-5\work\holidayReference67\nebiki-helper`
 - application root直下に `.git` なし。
 - 作業workspace root、作業copy親、application rootの `git rev-parse --show-toplevel` はいずれも `fatal: not a git repository`。
 - branch、git status、recent commitは取得不能。
@@ -120,6 +120,8 @@ legacy migrationは次の順で行う。
 9-14の実端末報告ではsource 878件、remote送信不要338件、direct対象540件、540/540成功、失敗0、queue 0まで確認済み。
 
 ### median / weekday group
+
+現行の翌日休日と三連休中日は9-67を参照。過去版の金土比較は当時の運用と保存根拠の説明。
 
 現行17時の減少率は9-64の参考情報のみ。以下の過去版で「維持」と記した減少補正の説明は導入当時の記録であり、新17時の自動1段補正は行わない。
 
@@ -493,6 +495,15 @@ DB migration、SQL、RLS、grant、trigger、service role、client DELETE機能�
 
 ## 11. そのほかの現行UX
 
+### 9-67 翌日休日の金曜・日曜基準
+
+- 15時・17時の元のJST業務日を既存休日カレンダーで解決する。平日→休日は両方金曜。当日と翌日が休日なら15時は日曜、17時は金曜。ちょうど三連休の中日の17時は「金曜日と日曜日の中間」。翌日が平日のケースには従来の扱いを適用する。お盆だけの平日は休日に含めない。
+- 単体は同じエリア・時刻の通常金曜／日曜だけを3件以上使う。普通の金曜→土曜は金曜履歴として有効。特殊日を除き、既存16／52件の中央値と下振れガードを使う。不足を土曜等で補わない。
+- 中間では金曜単体と日曜側の採用中央値を50:50で合わせる。日曜不足時だけ17時は日月火、Review19の既存中間は火木日を使う。片側有効なら片側、両側不足なら手動。19時の他の日や人間評価は従来どおり。
+- UIの商品量案内は同じ暦の基準を使い、個々のエリアの実採用・不足・代替は内訳に示す。時刻境界後の表示時刻と率補正、66の前後1個補足を維持する。実曜日と参照曜日を分け、旧確定済み「金土」根拠は旧値のまま表示・保存する。
+- 新規の根拠は単体の `nextHolidayWeekdayReference` または中間の `fridayReference` で記録し、AreaCount・日次・Review19・exportに渡す。旧金土フィールドは旧記録専用。schema3、SQL、Supabase構造は変更しない。
+
+
 ### 9-66: 残数が前後1個で変わる自動判定を表示
 
 - 15時・17時の個別値引率画面では、現在エリアの保存済み中央値・しきい値・残数による判定根拠がそろう場合に、既存 `getEvaluationFromCount` で現在残数と有効な前後1個を同じ中央値で評価する。変化する候補だけを少ない個数から並べる。0個の下側は対象外。履歴不足・根拠欠損・矛盾がある場合は表示しない。
@@ -635,11 +646,11 @@ DB migration、SQL、RLS、grant、trigger、service role、client DELETE機能�
 
 ## 12. 最新releaseの検証結果
 
-- appVersion `2026.8.9-66`、buildId `build-20261120-212236-jst`、schema3。ZIPとSHAは§1を参照。
-- 全check **105/105 PASS**、境界補足専用 **16/16 PASS**。指定の25／41／40個、手動修正、0、両側、根拠不足、両指示段階、エリア切替を検証。
-- TypeScript、production build、PWA generateSW PASS（111 modules、precache10）。full lintは65と同じ既存7 errors／5 warnings。変更範囲は0 errors／0 warnings、新規0件。
-- 実Edge 360／390pxで **18/18 PASS**。人工データと制御時計を使用。実店舗の端末、インストール済みPWAの更新、実Supabaseは未確認。
-- 本番差分は画面1本と表示用ヘルパー1本。ルーターを含む他107ソース、SQL9本、AGENTS.md、過去変更報告74本は65と同一。
+- appVersion `2026.8.9-67`、buildId `build-20261123-104305-jst`、schema3。ZIPとSHAは§1を参照。
+- 全check **106/106 PASS**、専用 **32/32 PASS**。休日の組み合わせ、候補2／3件、曜日の除外、両側中央値・片側・不足、旧保存とexportを検証した。
+- TypeScript、production build、PWA generateSW PASS。full lintは66と同じ既存7 errors／5 warnings。変更箇所は1 errors／2 warnings（既存分を含む）、新規0件。
+- 実Edge 360／390px **48/48 PASS**。人工データで指示表示と保存を確認。実店舗端末、実Supabase、インストール済みPWAの更新は未確認。
+- 本番変更11本、他98ソース・SQL9本・AGENTS.md・過去変更報告75本は66 ZIPと同一。
 
 ## 13. 既知課題、検討中だが未実装の案
 
@@ -649,7 +660,7 @@ DB migration、SQL、RLS、grant、trigger、service role、client DELETE機能�
 
 - 減り方の厳密な20ポイント境界のbinary誤差（40%→60%等）は9-40で17時だけ修正。19:30では従来の比較/境界結果を維持する。9-36通年化時点の計算自体は当時非変更だった。
 - full project ESLintに既存7 errors / 5 warnings（59の9/5から旧helper由来の2 errorsが減少、新規0）。
-- `README.md` はrelease年表を含み、一部に9-16以前のlocal retention説明、legacy文章表現、現在の全105 checkより少ないcheck一覧が残る。現行判断は `AGENTS.md`、この文書、`package.json`、実コード、最新CHANGE REPORTを優先。
+- `README.md` はrelease年表を含み、一部に9-16以前のlocal retention説明、legacy文章表現、現在の全106 checkより少ないcheck一覧が残る。現行判断は `AGENTS.md`、この文書、`package.json`、実コード、最新CHANGE REPORTを優先。
 - 実Supabase mutation、インストール済みPWA実機、実端末の長時間バックグラウンド復帰は未確認。
 - 9-17大量storage/360日検証は自動fixtureで、同規模の実端末再検証ではない。
 
@@ -671,6 +682,8 @@ DB migration、SQL、RLS、grant、trigger、service role、client DELETE機能�
 - 実Supabase mutationによる9-19確認。
 
 ## 14. 次セッションが最初に確認するファイル
+
+9-67は `getNextHolidayWeekdayReference`、AreaCountの通常金曜／日曜と中間採用、analysisMetadataの新旧根拠、`check-holiday-reference67.ts`を参照。
 
 9-66では `src/domain/areaCountBoundaryHint.ts`、`RateDisplayScreen.tsx`、`scripts/check-area-count-boundary66.ts` を参照。
 
@@ -711,7 +724,7 @@ DB migration、SQL、RLS、grant、trigger、service role、client DELETE機能�
 1. `AGENTS.md`
 2. `CHATGPT_HANDOFF.md`
 3. `package.json`
-4. `CHANGE_REPORT_2026.8.9-66.md`（完成baselineは `CHANGE_REPORT_2026.8.9-65.md`）
+4. `CHANGE_REPORT_2026.8.9-67.md`（完成baselineは `CHANGE_REPORT_2026.8.9-66.md`）
 5. `src/domain/dataVersion.ts`
 6. `src/domain/types.ts`
 7. `src/app/App.tsx`、`src/app/AppRouter.tsx`

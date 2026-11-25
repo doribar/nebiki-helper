@@ -587,7 +587,7 @@ test("22. 別曜日データは同じ曜日3件へ含まれない", () => {
   );
 });
 
-test("23. 現行の祝日・強制グループ例外が維持される", () => {
+test("23. 通年履歴で、翌日休日の金曜祝日は金曜単体を採用する", () => {
   const date = "2026-03-20";
   assert.equal(
     shouldForceAreaCountFallbackWeekdayGroup({
@@ -603,7 +603,9 @@ test("23. 現行の祝日・強制グループ例外が維持される", () => {
   );
   const result = recommendation({ records, demandCycle: "summer", date });
   assert.equal(result.status, "ready");
-  assert.equal(result.comparisonMode, "fallback_group");
+  assert.equal(result.comparisonMode, "weekday");
+  assert.equal(result.nextHolidayWeekdayReference?.weekday, "金");
+  assert.equal(result.nextHolidayWeekdayReference?.adopted, true);
 });
 
 test("24. 夏短期も今年と前年を共通参照する", () => {

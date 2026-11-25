@@ -171,6 +171,8 @@ function harness(state = fixture(), now = at(18, 40)) {
     hookValue("weekdayBaseInfo", context);
     const early = hookValue<{ targetDiscountTime: "18" | "19"; weekdayBaseInfo: ReturnType<typeof getWeekdayBaseInfo> } | null>("earlyNextMinus5Info", context);
     hookValue("lateTimeBonus", context);
+    hookValue("currentRateBasis", context);
+    hookValue("useLegacyRateReference", context);
     hookValue("basisGuide", context);
     hookValue("ignoreNormalTimeRateCap", context);
     const effective = hookValue("effectiveRateDiscountTime", context);

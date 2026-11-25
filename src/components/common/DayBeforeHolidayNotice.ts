@@ -20,6 +20,14 @@ const noticeStyle: CSSProperties = {
   lineHeight: 1.6,
 };
 
+export function NextHolidayReferenceNotice({ text }: { text: string }) {
+  return createElement(
+    "aside",
+    { role: "note", "aria-label": "休日の参照基準", style: noticeStyle },
+    createElement("strong", null, text),
+  );
+}
+
 export function DayBeforeHolidayNotice({ visible }: { visible: boolean }) {
   if (!visible) return null;
 

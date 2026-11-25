@@ -223,12 +223,14 @@ for (const time of ["15", "17"] as const) {
     }
   });
 }
-test("three-day middle still adopts 50:50 Sunday 6 / Friday-Saturday 10 at median 8", () => {
+test("three-day middle adopts 50:50 Sunday 6 / ordinary Friday 10 at median 8", () => {
   const date = "2026-10-11", history = records({ sunday: [6, 6, 6], other: Array(80).fill(30), before: date });
-  history.push(...dates([5, 6], 3, date).map(day => record(day, 10)));
+  history.push(...dates([5], 5, date).map(day => record(day, 10)));
+  history.push(...dates([6], 5, date).map(day => record(day, 80)));
   const result = recommend(history, { date, weekday: 0 });
   assert.equal(result.comparisonMode, "three_day_holiday_middle"); assert.equal(result.holidayBeforeNormalWeekdayReference, undefined); assert.equal(result.medianCount, 8);
   assert.equal(result.threeDayHolidayMiddleReference?.sundayReference?.source, "weekday"); assert.equal(result.threeDayHolidayMiddleReference?.adoptedSource, "both");
+  assert.equal(result.threeDayHolidayMiddleReference?.fridayReference?.medianCount, 10);
 });
 test("decrease reference pairs exactly the adopted Sunday population", () => {
   const history = plentiful();

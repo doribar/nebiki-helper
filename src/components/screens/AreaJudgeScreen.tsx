@@ -204,6 +204,13 @@ function BasisTimeMiniPanel({
 function getComparisonNotice(
   recommendation: AreaCountRecommendation,
 ): string | null {
+  const nextHolidayReference = recommendation.nextHolidayWeekdayReference;
+  if (nextHolidayReference) {
+    const weekday = nextHolidayReference.weekday === "金" ? "金曜" : "日曜";
+    return nextHolidayReference.adopted
+      ? `※通常の${weekday}履歴を採用しています。`
+      : `※通常の${weekday}履歴が不足しているため、手動で判定してください。`;
+  }
   if (recommendation.comparisonMode === "three_day_holiday_middle") {
     return "※三連休中日の参照元と採用方法は、以下の内訳を確認してください。";
   }

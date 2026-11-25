@@ -97,6 +97,7 @@ function datesForGroup(params: {
   while (date < "2026-07-19" && dates.length < params.count) {
     const weekday = weekdayForDate(date);
     if (
+      !(params.group === "金土" && (params.discountTime === "17" || params.discountTime === "19") && weekday !== 5) &&
       getAreaCountComparisonFallbackWeekdayGroup({
         date,
         weekday,
@@ -215,7 +216,7 @@ test("14. 中日ではない祝前日17時は金土", () => {
   assert.equal(getAreaCountFallbackWeekdayGroup({ date: "2026-11-02", weekday: 1, discountTime: "17" }), "金土");
 });
 
-test("15. 日月火10・金土20なら中間基準は15", () => {
+test("15. 日月火10・金曜20なら中間基準は15", () => {
   const recommendation = middleRecommendation({
     discountTime: "17",
     fireThursdaySundayCounts: [10, 10, 10],
@@ -253,7 +254,7 @@ test("17. 日月火だけ有効なら日月火基準を使用", () => {
   assert.equal(recommendation.threeDayHolidayMiddleReference?.adoptedSource, "日月火");
 });
 
-test("18. 金土だけ有効なら金土基準を使用", () => {
+test("18. 通常金曜だけ有効なら金曜基準を使用", () => {
   const recommendation = middleRecommendation({
     discountTime: "17",
     fireThursdaySundayCounts: [10, 10],
@@ -261,7 +262,7 @@ test("18. 金土だけ有効なら金土基準を使用", () => {
   });
   assert.equal(recommendation.status, "ready");
   assert.equal(recommendation.medianCount, 20);
-  assert.equal(recommendation.threeDayHolidayMiddleReference?.adoptedSource, "金土");
+  assert.equal(recommendation.threeDayHolidayMiddleReference?.adoptedSource, "金");
 });
 
 test("19. 両方無効なら既存の履歴不足処理", () => {
@@ -328,7 +329,7 @@ test("23. 三連休中日の実績は日月火基準へ混ざらない", () => {
   assert.ok(recommendation.matchedRecords.every((record) => record.date !== "2026-03-21"));
 });
 
-test("24. 三連休中日の実績は金土基準へ混ざらない", () => {
+test("24. 三連休中日の実績は金曜基準へ混ざらない", () => {
   const legacyMiddle = makeRecord({
     date: "2026-03-21",
     discountTime: "17",
@@ -341,7 +342,8 @@ test("24. 三連休中日の実績は金土基準へ混ざらない", () => {
     fridaySaturdayCounts: [20, 20, 20],
     extraRecords: [legacyMiddle],
   });
-  assert.equal(recommendation.threeDayHolidayMiddleReference?.fridaySaturdayMedianCount, 20);
+  assert.equal(recommendation.threeDayHolidayMiddleReference?.fridayReference?.medianCount, 20);
+  assert.equal(recommendation.threeDayHolidayMiddleReference?.fridaySaturdayMedianCount, undefined);
   assert.ok(recommendation.matchedRecords.every((record) => record.date !== "2026-03-21"));
 });
 
@@ -448,7 +450,7 @@ test("33. 表示条件は値引率計算を変えず、中間の基準案内だ�
   );
   assert.equal(
     getBasisGuideDisplay({ date: "2026-07-19", weekday: 0, discountTime: "17", weather }).referenceText,
-    "7月の通常の日曜夜と金曜・土曜夜の中間を基準に考えて",
+    "7月の金曜日と日曜日の中間の17時を基準に考えて",
   );
 });
 

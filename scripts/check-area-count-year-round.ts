@@ -219,7 +219,7 @@ test("shared fallback group still uses short without long guard", () => {
   assert.equal(result.medianDownGuardApplied, false);
 });
 
-test("mixed-cycle three-day-holiday reference still combines both groups 50:50", () => {
+test("mixed-cycle three-day-holiday reference combines selected Sunday-side fallback and Friday 50:50", () => {
   const records = [
     ...["2026-06-02", "2026-06-09", "2026-06-16"].map((date, index) => record(date, 10, index % 2 ? "summer" : "normal")),
     ...["2026-06-05", "2026-06-12", "2026-06-19"].map((date, index) => record(date, 30, index % 2 ? "normal" : "summer")),
@@ -229,7 +229,8 @@ test("mixed-cycle three-day-holiday reference still combines both groups 50:50",
   assert.equal(result.threeDayHolidayMiddleReference?.adoptedSource, "both");
   assert.equal(result.threeDayHolidayMiddleReference?.sundayMondayTuesdayMedianCount, 10);
   assert.equal(result.threeDayHolidayMiddleReference?.fireThursdaySundayMedianCount, undefined);
-  assert.equal(result.threeDayHolidayMiddleReference?.fridaySaturdayMedianCount, 30);
+  assert.equal(result.threeDayHolidayMiddleReference?.fridayReference?.medianCount, 30);
+  assert.equal(result.threeDayHolidayMiddleReference?.fridaySaturdayMedianCount, undefined);
   assert.equal(result.medianCount, 20);
   assert.doesNotMatch(JSON.stringify(result.detailLines), /今年の夏|前年以前の夏|夏季モード/);
 });

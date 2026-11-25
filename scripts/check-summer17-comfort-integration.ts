@@ -112,6 +112,8 @@ function hookDecision(session: SessionData, resolvedWeather = resolveWeatherInpu
     normalizeGlobalDiscountAdjustmentPercent, normalizeDemandCycle,
   };
   const weekdayBaseInfo = executeHookValue<ReturnType<typeof getWeekdayBaseInfo>>("weekdayBaseInfo", context);
+  executeHookValue("currentRateBasis", context);
+  executeHookValue("useLegacyRateReference", context);
   const basisGuide = executeHookValue<ReturnType<typeof getBasisGuideDisplay>>("basisGuide", context);
   const presentation = executeHookValue<ReturnType<typeof buildCurrentNormalRatePresentation>>("ratePresentation", context);
   executeHookValue("daytimeSession", context);

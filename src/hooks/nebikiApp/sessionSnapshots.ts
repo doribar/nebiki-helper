@@ -39,6 +39,7 @@ import {
   mergeProductionAnalyses,
   buildSessionAnalysisCalendarContext,
   chooseBestAnalysisWeatherContext,
+  hasCapturedNextHolidayReference,
   normalizeAnalysisCalendarContext,
 } from "../../domain/analysisMetadata.ts";
 import { normalizeGlobalDiscountAdjustmentPercent } from "../../domain/globalDiscountAdjustment.ts";
@@ -89,6 +90,15 @@ function hasSavedAreaObservation(progress: AreaProgress | undefined): boolean {
     progress.completedAt ||
     progress.status === "completed"
   ));
+}
+
+function isNextHolidayReferenceUsedInSnapshot(
+  areaDecisionBases: readonly { basis?: AreaCountDecisionBasis }[],
+): boolean {
+  // A resumed session with only legacy comparisons keeps its original guidance.
+  // A fresh or mixed session uses today's guidance and preserves each area's basis.
+  return !areaDecisionBases.some(({ basis }) => basis?.comparisonMode !== undefined) ||
+    areaDecisionBases.some(({ basis }) => hasCapturedNextHolidayReference(basis));
 }
 
 function buildAreaSnapshotsFromState(params: {
@@ -204,6 +214,10 @@ export function createDailySessionSnapshot(params: {
   const retainedDisabledIds = normalizeAreaIds(Object.keys(params.state.areaProgressMap))
     .filter((areaId) => !isAreaActiveForCurrentWork(areaId) && hasSavedAreaObservation(params.state.areaProgressMap[areaId]));
   const areaIds = getAreaRouteFromStoredIds(session.date, [...expectedAreaIds, ...retainedDisabledIds]);
+  const areaDecisionBases = areaIds.map((areaId) => ({
+    areaId,
+    basis: params.state.areaProgressMap[areaId]?.areaCountDecisionBasis,
+  }));
   const calendarContext = buildSessionAnalysisCalendarContext({
     date: session.date,
     weekday: session.weekday,
@@ -211,10 +225,8 @@ export function createDailySessionSnapshot(params: {
     sessionStartedAt: session.startedAt,
     manualWeekdayOverride: session.manualWeekdayOverride,
     applyObonRule: supportsObonCalendarRule(session.appVersion),
-    areaDecisionBases: areaIds.map((areaId) => ({
-      areaId,
-      basis: params.state.areaProgressMap[areaId]?.areaCountDecisionBasis,
-    })),
+    applyNextHolidayReferenceRule: isNextHolidayReferenceUsedInSnapshot(areaDecisionBases),
+    areaDecisionBases,
   });
 
   return {
@@ -539,6 +551,10 @@ export function createReview19Snapshot(params: {
     excludedAreaIds: params.excludedAreaIds,
     demandCycle,
   });
+  const areaDecisionBases = areaIds.map((areaId) => ({
+    areaId,
+    basis: params.areaProgressMap[areaId]?.areaCountDecisionBasis,
+  }));
   const calendarContext = buildSessionAnalysisCalendarContext({
     date: params.session.date,
     weekday: params.session.weekday,
@@ -546,10 +562,8 @@ export function createReview19Snapshot(params: {
     sessionStartedAt: params.session.startedAt,
     manualWeekdayOverride: params.session.manualWeekdayOverride,
     applyObonRule: supportsObonCalendarRule(params.session.appVersion),
-    areaDecisionBases: areaIds.map((areaId) => ({
-      areaId,
-      basis: params.areaProgressMap[areaId]?.areaCountDecisionBasis,
-    })),
+    applyNextHolidayReferenceRule: isNextHolidayReferenceUsedInSnapshot(areaDecisionBases),
+    areaDecisionBases,
   });
 
   return {

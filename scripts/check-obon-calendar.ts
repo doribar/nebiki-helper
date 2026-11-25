@@ -255,16 +255,18 @@ test("旧session由来の19時referenceもお盆基準へ遡及変更しない",
   );
 });
 
-test("お盆の個別量referenceは祝日当日と同じでreasonだけ識別可能", () => {
+test("旧お盆の個別量referenceは保存互換で保持し、現行は翌日の実休日を先に判定する", () => {
   const obon = getIndividualAmountReferenceContext({
     date: "2026-08-14",
     weekday: 5,
     discountTime: "17",
+    applyNextHolidayReferenceRule: false,
   });
   const holiday = getIndividualAmountReferenceContext({
     date: "2026-03-20",
     weekday: 5,
     discountTime: "17",
+    applyNextHolidayReferenceRule: false,
   });
   assert.deepEqual(
     {
@@ -289,6 +291,7 @@ test("お盆の個別量referenceは祝日当日と同じでreasonだけ識別�
     date: "2026-08-14",
     weekday: 5,
     discountTime: "17",
+    applyNextHolidayReferenceRule: false,
     weather: resolveWeatherInputForDiscount(
       {
         hourlyForecasts: createDefaultHourlyForecasts(),
@@ -302,9 +305,15 @@ test("お盆の個別量referenceは祝日当日と同じでreasonだけ識別�
     "今日はお盆のため、祝日と同じ基準になっています。",
   );
   assert.equal(guide.referenceText, "8月の日曜日の17時を基準に考えて");
+  assert.equal(getIndividualAmountReferenceContext({
+    date: "2026-08-14", weekday: 5, discountTime: "17",
+  }).referenceWeekday, 5);
+  assert.equal(getIndividualAmountReferenceContext({
+    date: "2026-08-13", weekday: 4, discountTime: "17",
+  }).kind, "obon");
 });
 
-test("お盆のエリアreference選択は同曜日の祝日当日と同じ", () => {
+test("お盆中の平日金曜と祝日金曜の17時は通常金曜単体の履歴を使う", () => {
   for (const discountTime of ["15", "17"] as const) {
     const obonParams = { weekday: 5, discountTime, date: "2026-08-14" };
     const holidayParams = { weekday: 5, discountTime, date: "2026-03-20" };
@@ -327,7 +336,7 @@ test("お盆のエリアreference選択は同曜日の祝日当日と同じ", ()
     discountTime: "17",
     date: "2026-03-20",
   });
-  const records: AreaCountRecord[] = [3, 10, 17].map((day, index) => ({
+  const records: AreaCountRecord[] = [5, 12, 19].map((day, index) => ({
     dataSchemaVersion: 3,
     appVersion: "obon-test",
     buildId: "build-obon-test",
@@ -380,7 +389,12 @@ test("お盆のエリアreference選択は同曜日の祝日当日と同じ", ()
       baseEvaluation: holiday.baseEvaluation,
     },
   );
-  assert.equal(obon.comparisonMode, "fallback_group");
+  assert.equal(obon.comparisonMode, "weekday");
+  for (const result of [obon, holiday, restoredLegacy]) {
+    assert.equal(result.nextHolidayWeekdayReference?.weekday, "金");
+    assert.equal(result.nextHolidayWeekdayReference?.sampleSize, 3);
+    assert.equal(result.medianCount, 22);
+  }
   assert.equal(restoredLegacy.comparisonMode, "weekday");
 });
 
@@ -670,7 +684,8 @@ test("お盆中日という日付だけで三連休中日へ誤分類しない",
       weekday: date.endsWith("14") ? 5 : 6,
       discountTime: "17",
     });
-    assert.equal(reference.kind, "obon");
+    assert.equal(reference.kind, "next_holiday_weekday");
+    assert.equal(reference.referenceWeekday, 5);
     assert.notEqual(reference.kind, "three_day_holiday_middle");
   }
   const realMiddle = getIndividualAmountReferenceContext({

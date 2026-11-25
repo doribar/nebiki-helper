@@ -52,6 +52,7 @@ import {
   getAreaName,
 } from "../domain/area";
 import {
+  formatReferenceConditionLabel,
   getBasisGuideDisplay,
   getReferenceConditionLabel,
   getWeatherGuideText,
@@ -1801,6 +1802,14 @@ const lateSkipNotice = useMemo(() => {
 このエリアは次回の値引でスキップします。`;
 }, [state.session, lateTimeBonus, earlyNextMinus5Info]);
 
+  const currentRateBasis = state.screen === "rate_display" && state.currentAreaId
+    ? state.areaProgressMap[state.currentAreaId]?.areaCountDecisionBasis
+    : undefined;
+  // On resume, keep the product guide paired with the evidence used by the saved judgment.
+  const useLegacyRateReference = currentRateBasis?.comparisonMode !== undefined &&
+    !currentRateBasis.nextHolidayWeekdayReference &&
+    !currentRateBasis.threeDayHolidayMiddleReference?.fridayReference;
+
     const basisGuide = useMemo(() => {
   if (earlyNextMinus5Info) {
     return earlyNextMinus5Info.basisGuide;
@@ -1816,6 +1825,7 @@ const lateSkipNotice = useMemo(() => {
       discountTime: sessionSource.discountTime, weather: sessionSource.weather,
     }),
     applyObonRule,
+    applyNextHolidayReferenceRule: !useLegacyRateReference,
   });
 
   if (!lateTimeBonusNotice) {
@@ -1842,6 +1852,7 @@ const lateSkipNotice = useMemo(() => {
   sessionSource.date,
   applyObonRule,
   earlyNextMinus5Info,
+  useLegacyRateReference,
 ]);
 
   const displayBasisGuide = useMemo(() => {
@@ -2156,14 +2167,22 @@ const lateSkipNotice = useMemo(() => {
   const review19ReferenceLabel = useMemo(() => {
     const reference = state.review19?.reference;
     if (!reference) return null;
+    const date = state.review19?.date ?? reference.date;
+    const captured = reference.calendarContext?.individualAmountReference.find(
+      (item) => item.referenceDiscountTime === "19",
+    );
+    if (captured) {
+      return formatReferenceConditionLabel({ date, reference: captured, displayTimeText: "19時" });
+    }
     return getReferenceConditionLabel({
-      date: state.review19?.date ?? reference.date,
+      date,
       weekday: reference.weekday,
       discountTime: "19",
       demandCycle: normalizeDemandCycle(
         state.review19?.demandCycle ?? reference.demandCycle,
       ),
       applyObonRule,
+      applyNextHolidayReferenceRule: false,
       displayTimeText: "19時",
     });
   }, [state.review19, applyObonRule]);

@@ -81,14 +81,21 @@ const baseline = JSON.parse(readFileSync(new URL("./weekday-fallback61-fixtures.
 assert.equal(baseline.sourceVersion, "2026.8.9-61");
 assert.equal(baseline.sourceZipSha256, "dbae2498d81b3380ba015012e3cbf665a5ba083af03ec0699d0fb2943a1e2d88");
 assert.equal(baseline.cases.length, 14);
-for (const fixture of baseline.cases) test(`${fixture.time}/${fixture.weekday}: three same-weekday samples match completed v61 fields and rates`, () => {
+for (const fixture of baseline.cases) test(`${fixture.time}/${fixture.weekday}: baseline exact on applicable weekdays, Saturday uses the new weekday candidate`, () => {
   const records = dates([fixture.weekday], 3, fixture.target).map((date, index) => record(date, 12 + 2 * index, fixture.time));
   for (let day = 0; day < 7; day++) if (day !== fixture.weekday) records.push(...history([day], 99, 2, fixture.time, fixture.target));
   if (fixture.time === "17") records.push(...records.map(item => record(item.date, 28, "15")), record(fixture.target, 20, "15"));
   const before = copy(records), result = recommend(records, { date: fixture.target, weekday: fixture.weekday, discountTime: fixture.time });
-  assert.deepEqual(projection(result), fixture.expected);
+  if (fixture.weekday === 6) {
+    assert.equal(result.nextHolidayWeekdayReference?.weekday, fixture.time === "15" ? "日" : "金");
+    assert.equal(result.nextHolidayWeekdayReference?.sampleSize, 2);
+    assert.equal(result.status, "insufficient");
+    assert.equal(result.medianCount, undefined);
+  } else {
+    assert.deepEqual(projection(result), fixture.expected);
+    assert.deepEqual(rate(result, fixture.time, fixture.target, fixture.weekday), fixture.rate);
+  }
   if (fixture.time === "17") { assert.equal(result.decreaseRecommendation?.mode, "reference_only_v1"); assert.equal(result.decreaseRecommendation?.applied, false); }
-  assert.deepEqual(rate(result, fixture.time, fixture.target, fixture.weekday), fixture.rate);
   assert.deepEqual(recommend([], { date: fixture.target, weekday: fixture.weekday, discountTime: fixture.time, preparedPopulation: prepareAreaCountCalculationPopulation(records) }), result);
   assert.deepEqual(records, before);
 });
@@ -117,13 +124,20 @@ test("numeric v61→v62 fallback example changes median 30/few/-10 to 6/many/+10
 });
 
 for (const time of ["15", "17"] as const) for (let day = 0; day < 7; day++) {
-  test(`${time}/${getActualWeekdayLabel(day)}: actual fallback selects exactly new peers despite stored legacy labels`, () => {
+  test(`${time}/${getActualWeekdayLabel(day)}: weekday fallback selects exact peers only when eligible`, () => {
     const date = `2026-11-${String(8 + day).padStart(2, "0")}`, group = GROUPS[time][day];
     const peer = GROUPS[time].findIndex((candidate, candidateDay) => candidateDay !== day && candidate === group);
     const excluded = GROUPS[time].findIndex(candidate => candidate !== group);
     assert.ok(peer >= 0 && excluded >= 0);
     const records = [...history([day], 6, 2, time, date), ...history([peer], 6, 1, time, date), ...history([excluded], 999, 6, time, date)];
     const result = recommend(records, { date, weekday: day, discountTime: time });
+    if (day === 5 || day === 6) {
+      assert.equal(result.comparisonMode, "weekday");
+      assert.equal(result.nextHolidayWeekdayReference?.weekday, day === 6 && time === "15" ? "日" : "金");
+      assert.equal(result.status, "insufficient");
+      assert.equal(result.medianCount, undefined);
+      return;
+    }
     assert.equal(result.comparisonMode, "fallback_group"); assert.equal(result.actualWeekdayGroup, group); assert.equal(result.sampleSize, 3); assert.equal(result.medianCount, 6);
     assert.ok(result.matchedRecords.every(item => [day, peer].includes(weekday(item.date))));
   });
@@ -196,25 +210,25 @@ for (const time of ["15", "17"] as const) {
     assert.ok(result.matchedRecords.every(item => time === "15" ? [0, 5, 6].includes(weekday(item.date)) : [0, 1, 2].includes(weekday(item.date))));
   });
 }
-test("three-day middle keeps 50:50 Sunday 6 / Friday-Saturday10 at 8, regardless of unequal samples", () => {
-  const date = "2026-07-19", records = [...history([0], 6, 3, "17", date), ...history([1, 2], 99, 40, "17", date), ...history([5, 6], 10, 10, "17", date)];
+test("three-day middle keeps 50:50 Sunday 6 / Friday10 at 8, regardless of unequal samples", () => {
+  const date = "2026-07-19", records = [...history([0], 6, 3, "17", date), ...history([1, 2], 99, 40, "17", date), ...history([5], 10, 10, "17", date), ...history([6], 999, 30, "17", date)];
   const result = recommend(records, { date, weekday: 0 }), ref = result.threeDayHolidayMiddleReference!;
   assert.equal(result.medianCount, 8); assert.equal(result.comparisonMode, "three_day_holiday_middle"); assert.equal(ref.adoptedSource, "both"); assert.equal(ref.sundayReference?.source, "weekday");
   assert.equal(ref.sundayFallbackWeekdayGroup, "日月火"); assert.equal(ref.sundayMondayTuesdaySampleSize, 43); assert.equal(ref.fireThursdaySundaySampleSize, undefined);
 });
-test("three-day middle fallback uses 日月火 30 / 金土10 at 20 and never renames old evidence", () => {
-  const date = "2026-07-19", records = [...history([0], 6, 2, "17", date), ...history([1, 2], 30, 40, "17", date), ...history([3, 4], 999, 40, "17", date), ...history([5, 6], 10, 3, "17", date)];
+test("three-day middle fallback uses 日月火 30 / normal Friday10 at 20 and never renames old evidence", () => {
+  const date = "2026-07-19", records = [...history([0], 6, 2, "17", date), ...history([1, 2], 30, 40, "17", date), ...history([3, 4], 999, 40, "17", date), ...history([5], 10, 3, "17", date)];
   const result = recommend(records, { date, weekday: 0 }), ref = result.threeDayHolidayMiddleReference!;
   assert.equal(result.medianCount, 20); assert.equal(ref.adoptedSource, "both"); assert.equal(ref.sundayMondayTuesdayMedianCount, 30); assert.equal(ref.sundayReference?.source, "fallback_group");
   assert.equal(ref.fireThursdaySundayMedianCount, undefined); assert.equal(ref.fireThursdaySundaySampleSize, undefined);
   const legacy = { ruleVersion: "area_count_median_v1", recommendationStatus: "ready", sampleSize: 6, requiredSampleSize: 3, comparisonMode: "three_day_holiday_middle", threeDayHolidayMiddleReference: { fireThursdaySundaySampleSize: 3, fridaySaturdaySampleSize: 3, fireThursdaySundayMedianCount: 20, fridaySaturdayMedianCount: 10, adoptedSource: "both" } };
   assert.deepEqual(copy(normalizeAreaCountDecisionBasis(legacy)?.threeDayHolidayMiddleReference), legacy.threeDayHolidayMiddleReference);
 });
-test("Obon-only fallback and long-holiday internal 17:00 reference retain their own calendar rules", () => {
+test("Obon-only fallback retains its rule and long-holiday internal 17:00 uses Friday alone", () => {
   const date = "2026-08-16", obon = recommend([...history([0, 1, 2], 30, 40, "17", date), ...history([3, 4], 999, 10, "17", date)], { date, weekday: 0 });
   assert.equal(obon.comparisonMode, "holiday_before_normal_weekday"); assert.equal(obon.holidayBeforeNormalWeekdayReference, undefined); assert.equal(obon.medianCount, 30);
-  const longDate = "2026-05-04", long = recommend([...history([5, 6], 10, 3, "17", longDate), ...history([0, 1, 2], 999, 20, "17", longDate)], { date: longDate, weekday: 1 });
-  assert.equal(long.actualWeekdayGroup, "金土"); assert.equal(long.medianCount, 10); assert.ok(long.matchedRecords.every(item => [5, 6].includes(weekday(item.date))));
+  const longDate = "2026-05-04", long = recommend([...history([5], 10, 3, "17", longDate), ...history([6], 999, 20, "17", longDate), ...history([0, 1, 2], 999, 20, "17", longDate)], { date: longDate, weekday: 1 });
+  assert.equal(long.actualWeekdayGroup, "金土"); assert.equal(long.medianCount, 10); assert.ok(long.matchedRecords.every(item => weekday(item.date) === 5));
 });
 test("Obon-only final-day metadata captures 日月火 while legacy missing evidence retains 火木日", () => {
   const date = "2026-08-16", result = recommend(history([1, 2], 30, 6, "17", date), { date, weekday: 0 });
@@ -227,11 +241,12 @@ test("Obon-only final-day metadata captures 日月火 while legacy missing evide
   assert.equal(calendar(legacy).areaCountReference[0]!.referenceWeekdayGroup, "火木日");
   assert.equal(normalizeAreaCountDecisionBasis(copy(legacy))?.comparisonWeekdayGroup, undefined);
 });
-test("18/19/20 preserve v61 fallback groups and three-day legacy metadata", () => {
+test("18/19/20 preserve v61 fallback groups; only Review19 changes the Friday side", () => {
   for (const time of ["18", "19", "20"] as const) {
     for (let day = 0; day < 7; day++) assert.equal(getAreaCountFallbackWeekdayGroup({ weekday: day, discountTime: time }), legacyGroup(day, time));
-    const date = "2026-07-19", result = recommend([...history([2, 4], 30, 3, time, date), ...history([5, 6], 10, 3, time, date)], { date, weekday: 0, discountTime: time });
+    const date = "2026-07-19", result = recommend([...history([2, 4], 30, 3, time, date), ...history(time === "19" ? [5] : [5, 6], 10, 3, time, date)], { date, weekday: 0, discountTime: time });
     assert.equal(result.medianCount, 20); assert.equal(result.threeDayHolidayMiddleReference?.fireThursdaySundayMedianCount, 30); assert.equal(result.threeDayHolidayMiddleReference?.sundayMondayTuesdaySampleSize, undefined);
+    assert.equal(time === "19" ? result.threeDayHolidayMiddleReference?.fridayReference?.medianCount : result.threeDayHolidayMiddleReference?.fridaySaturdayMedianCount, 10);
   }
 });
 

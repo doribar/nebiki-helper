@@ -11,6 +11,7 @@ import {
   resolveBusinessMonth,
 } from "../src/domain/businessMonth.ts";
 import { normalizeDemandCycle } from "../src/domain/demandCycle.ts";
+import { addDaysToDateString, isNormalWeekday } from "../src/domain/japaneseHoliday.ts";
 import {
   createDefaultHourlyForecasts,
   resolveWeatherInputForDiscount,
@@ -91,6 +92,15 @@ function assertRenderedLabel(markup: string, label: string): void {
   assert.doesNotMatch(markup, /夏・|夏の|undefined月|NaN月/);
 }
 
+function ordinaryMonthDate(month: number): string {
+  let date = `2026-${String(month).padStart(2, "0")}-18`;
+  while (!isNormalWeekday(date) || !isNormalWeekday(addDaysToDateString(date, 1))) {
+    date = addDaysToDateString(date, 1);
+  }
+  assert.equal(monthFromBusinessDate(date), month);
+  return date;
+}
+
 test("ISO business date validates all calendar months and leap days without timestamps", () => {
   for (let month = 1; month <= 12; month += 1) {
     assert.equal(monthFromBusinessDate(`2026-${String(month).padStart(2, "0")}-18`), month);
@@ -107,7 +117,7 @@ test("ISO business date validates all calendar months and leap days without time
 
 test("all 1..12 months use the same prefix for normal and summer, at 15/17/19", () => {
   for (let month = 1; month <= 12; month += 1) {
-    const date = `2026-${String(month).padStart(2, "0")}-18`;
+    const date = ordinaryMonthDate(month);
     for (const demandCycle of ["normal", "summer"] as const) {
       for (const discountTime of ["15", "17", "19"] as const) {
         const time = discountTime === "19" ? "19時30分" : `${discountTime}時`;
@@ -124,7 +134,7 @@ test("all 1..12 months use the same prefix for normal and summer, at 15/17/19", 
 for (const month of [1, 5, 7, 8, 9, 10, 12]) {
   for (const discountTime of ["15", "17", "19"] as const) {
     test(`actual UI ${month}月 ${discountTime}: AreaJudge/Rate/Done/Advance/Review19`, () => {
-      const date = `2026-${String(month).padStart(2, "0")}-18`;
+      const date = ordinaryMonthDate(month);
       const demandCycle = month >= 7 && month <= 9 ? "summer" : "normal";
       const basisGuide = guide(date, discountTime, demandCycle);
       const label = basisGuide.referenceConditionLabel;
@@ -161,11 +171,13 @@ test("resolved single weekday and weekday group retain their existing grammar/co
   for (const discountTime of ["15", "17", "19"] as const) {
     const reference = Object.freeze(getIndividualAmountReferenceContext({ date: "2026-11-02", weekday: 1, discountTime }));
     const original = JSON.stringify(reference);
-    assert.equal(reference.referenceWeekdayGroup, "金土");
+    assert.equal(reference.referenceWeekdayGroup, discountTime === "19" ? "金土" : null);
+    assert.equal(reference.referenceWeekday, discountTime === "19" ? null : 5);
     const time = discountTime === "19" ? "19時30分" : `${discountTime}時`;
     const label = formatReferenceConditionLabel({ date: "2026-10-02", reference, demandCycle: "summer" });
-    assert.equal(label, `10月・金曜日・土曜日・${time}`);
-    assert.equal(guide("2026-11-02", discountTime, "normal", 1).referenceText, `11月の金曜日・土曜日の${time}を基準に考えて`);
+    const weekdayLabel = discountTime === "19" ? "金曜日・土曜日" : "金曜日";
+    assert.equal(label, `10月・${weekdayLabel}・${time}`);
+    assert.equal(guide("2026-11-02", discountTime, "normal", 1).referenceText, `11月の${weekdayLabel}の${time}を基準に考えて`);
     if (discountTime !== "19") {
       assertRenderedLabel(renderToStaticMarkup(React.createElement(Advance, {
         referenceConditionLabel: label, ratePercent: 30, onContinue: noop,
@@ -184,9 +196,10 @@ test("resolved single weekday and weekday group retain their existing grammar/co
 });
 
 test("manual weekday override and calendar resolution remain authoritative", () => {
-  assert.equal(getReferenceConditionLabel({ date: "2026-10-02", weekday: 1, discountTime: "17", demandCycle: "normal" }), "10月・月曜日・17時");
-  assert.equal(getReferenceConditionLabel({ date: "2026-08-14", weekday: 5, discountTime: "17", demandCycle: "summer" }), "8月・日曜日・17時");
-  assert.equal(getReferenceConditionLabel({ date: "2026-07-19", weekday: 0, discountTime: "17", demandCycle: "summer" }), "7月・日曜日・金曜日・土曜日・中間・17時");
+  assert.equal(getReferenceConditionLabel({ date: "2026-10-01", weekday: 1, discountTime: "17", demandCycle: "normal" }), "10月・月曜日・17時");
+  assert.equal(getReferenceConditionLabel({ date: "2026-08-13", weekday: 4, discountTime: "17", demandCycle: "summer" }), "8月・日曜日・17時");
+  assert.equal(getReferenceConditionLabel({ date: "2026-08-14", weekday: 5, discountTime: "17", demandCycle: "summer" }), "8月・金曜日・17時");
+  assert.equal(getReferenceConditionLabel({ date: "2026-07-19", weekday: 0, discountTime: "17", demandCycle: "summer" }), "7月・金曜日と日曜日の中間・17時");
 });
 
 test("legacy month fallback uses business date across UTC boundaries and never mutates records", () => {
@@ -213,7 +226,7 @@ test("actual Review19 hook memo and UI use record date when saved reference date
   });
   const label = runInNewContext(`${memo}\nreview19ReferenceLabel`, {
     state: { review19: record }, applyObonRule: true,
-    getReferenceConditionLabel, normalizeDemandCycle,
+    getReferenceConditionLabel, formatReferenceConditionLabel, normalizeDemandCycle,
     useMemo: (build: () => unknown) => build(),
   });
   assert.equal(label, "10月・月曜日・19時");
@@ -224,6 +237,19 @@ test("actual Review19 hook memo and UI use record date when saved reference date
   })), label);
   assert.equal(record.reference.date, "2026-09-30");
   assert.equal(record.reference.weekday, 1);
+
+  const captured = getIndividualAmountReferenceContext({ date: "2026-11-22", weekday: 0, discountTime: "19" });
+  const recordWithEvidence = {
+    ...record,
+    date: "2026-11-22",
+    reference: { ...record.reference, calendarContext: { individualAmountReference: [captured] } },
+  };
+  const capturedLabel = runInNewContext(`${memo}\nreview19ReferenceLabel`, {
+    state: { review19: recordWithEvidence }, applyObonRule: true,
+    getReferenceConditionLabel, formatReferenceConditionLabel, normalizeDemandCycle,
+    useMemo: (build: () => unknown) => build(),
+  });
+  assert.equal(capturedLabel, "11月・金曜日と日曜日の中間・19時");
 });
 
 test("missing or invalid date never borrows the current clock or emits a summer prefix", () => {
@@ -235,7 +261,7 @@ test("missing or invalid date never borrows the current clock or emits a summer 
   assert.doesNotMatch(source, /new Date|recordedAt|Date\.parse|Date\.now/);
   // Review19 reads the saved reference's date/weekday and keeps the explicit 19:00 display override.
   const hook = readFileSync(new URL("../src/hooks/useNebikiApp.ts", import.meta.url), "utf8");
-  assert.match(hook, /const review19ReferenceLabel[\s\S]*?date: state\.review19\?\.date \?\? reference\.date,[\s\S]*?weekday: reference\.weekday,[\s\S]*?displayTimeText: "19時"/);
+  assert.match(hook, /const review19ReferenceLabel[\s\S]*?const date = state\.review19\?\.date \?\? reference\.date;[\s\S]*?weekday: reference\.weekday,[\s\S]*?displayTimeText: "19時"/);
 });
 
 console.log(`\nBusiness month label checks: ${passed}/${passed} PASS`);

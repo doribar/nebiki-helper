@@ -91,19 +91,19 @@ test("個別量の通常日は実曜日・同時刻を表示", () => {
   );
 });
 
-test("個別量の祝日前日は金曜日・土曜日を参照", () => {
+test("個別量の祝日前日は金曜単体を参照", () => {
   const context = getIndividualAmountReferenceContext({
     date: "2026-11-02",
     weekday: 1,
     discountTime: "17",
   });
-  assert.equal(context.kind, "day_before_holiday");
-  assert.equal(context.comparisonMode, "weekday_group");
-  assert.equal(context.referenceWeekday, null);
-  assert.equal(context.referenceWeekdayGroup, "金土");
+  assert.equal(context.kind, "next_holiday_weekday");
+  assert.equal(context.comparisonMode, "weekday");
+  assert.equal(context.referenceWeekday, 5);
+  assert.equal(context.referenceWeekdayGroup, null);
   assert.equal(
     referenceText({ date: "2026-11-02", weekday: 1 }),
-    "11月の金曜日・土曜日の17時を基準に考えて",
+    "11月の金曜日の17時を基準に考えて",
   );
 });
 
@@ -131,27 +131,32 @@ test("三連休中日の既存特殊基準を祝日前日より優先", () => {
   });
   assert.equal(context.kind, "three_day_holiday_middle");
   assert.equal(context.comparisonMode, "three_day_holiday_middle");
-  assert.equal(context.referenceWeekday, 0);
-  assert.equal(context.referenceWeekdayGroup, "金土");
+  assert.deepEqual(context.referenceWeekdays, [5, 0]);
+  assert.equal(context.referenceWeekday, null);
+  assert.equal(context.referenceWeekdayGroup, null);
   assert.equal(
     referenceText({ date: "2026-07-19", weekday: 0 }),
-    "7月の通常の日曜夜と金曜・土曜夜の中間を基準に考えて",
+    "7月の金曜日と日曜日の中間の17時を基準に考えて",
   );
 });
 
-test("長期連休中盤の17時だけ金土基準とし他時刻の祝日基準を維持", () => {
+test("長期連休中の17時は金曜単体、15時は日曜単体とし旧夜枠の祝日基準を維持", () => {
   const context = getIndividualAmountReferenceContext({
     date: "2026-05-04",
     weekday: 1,
     discountTime: "17",
   });
-  assert.equal(context.kind, "long_holiday_middle");
-  assert.equal(context.comparisonMode, "weekday_group");
-  assert.equal(context.referenceWeekday, null);
-  assert.equal(context.referenceWeekdayGroup, "金土");
-  assert.equal(context.referenceText, "金曜日・土曜日の17時を基準に考えて");
+  assert.equal(context.kind, "next_holiday_weekday");
+  assert.equal(context.comparisonMode, "weekday");
+  assert.equal(context.referenceWeekday, 5);
+  assert.equal(context.referenceWeekdayGroup, null);
+  assert.equal(context.referenceText, "金曜日の17時を基準に考えて");
+  const at15 = getIndividualAmountReferenceContext({ date: "2026-05-04", weekday: 1, discountTime: "15" });
+  assert.equal(at15.kind, "next_holiday_weekday");
+  assert.equal(at15.referenceWeekday, 0);
+  assert.equal(at15.referenceText, "日曜日の15時を基準に考えて");
   for (const [discountTime, timeText] of [
-    ["15", "15時"], ["18", "18時30分"], ["19", "19時30分"], ["20", "20時30分"],
+    ["18", "18時30分"], ["19", "19時30分"], ["20", "20時30分"],
   ] as const) {
     const unchanged = getIndividualAmountReferenceContext({ date: "2026-05-04", weekday: 1, discountTime });
     assert.equal(unchanged.kind, "holiday");
@@ -168,21 +173,21 @@ test("長期連休中盤の17時だけ金土基準とし他時刻の祝日基準
   );
 });
 
-test("三連休の初日・中日15時・最終日は既存の個別量基準を維持", () => {
+test("三連休は初日17時に金曜、中日15時に日曜を使い最終日を維持", () => {
   const first = getIndividualAmountReferenceContext({
     date: "2026-07-18",
     weekday: 6,
     discountTime: "17",
   });
-  assert.equal(first.kind, "actual_weekday");
-  assert.equal(first.referenceText, "土曜日の17時を基準に考えて");
+  assert.equal(first.kind, "next_holiday_weekday");
+  assert.equal(first.referenceText, "金曜日の17時を基準に考えて");
 
   const middleAt15 = getIndividualAmountReferenceContext({
     date: "2026-07-19",
     weekday: 0,
     discountTime: "15",
   });
-  assert.equal(middleAt15.kind, "actual_weekday");
+  assert.equal(middleAt15.kind, "next_holiday_weekday");
   assert.equal(middleAt15.referenceText, "日曜日の15時を基準に考えて");
 
   const last = getIndividualAmountReferenceContext({

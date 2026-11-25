@@ -96,7 +96,7 @@ function records(params: {
   return [
     ...dates([0], params.sunday?.length ?? 0, params.before).map((date, i) => record(date, params.sunday![i]!, time, { demandCycle: i % 2 ? "summer" : "normal" })),
     ...dates(time === "17" ? [1, 2] : [2, 4], params.fallbackPeers?.length ?? 0, params.before).map((date, i) => record(date, params.fallbackPeers![i]!, time)),
-    ...dates([5, 6], params.fridaySaturday?.length ?? 0, params.before).map((date, i) => record(date, params.fridaySaturday![i]!, time)),
+    ...dates(time === "17" || time === "19" ? [5] : [5, 6], params.fridaySaturday?.length ?? 0, params.before).map((date, i) => record(date, params.fridaySaturday![i]!, time)),
   ];
 }
 
@@ -127,14 +127,15 @@ for (const discountTime of ["17", "18", "19", "20"] as const) {
     assert.equal(discountTime === "17" ? reference.sundayMondayTuesdaySampleSize : reference.fireThursdaySundaySampleSize, 83);
     if (discountTime === "17") assert.equal(reference.fireThursdaySundaySampleSize, undefined);
     assert.equal(reference.fireThursdaySundayMedianCount, undefined);
-    assert.equal(reference.fridaySaturdayMedianCount, 10);
+    const usesFriday = discountTime === "17" || discountTime === "19";
+    assert.equal(usesFriday ? reference.fridayReference?.medianCount : reference.fridaySaturdayMedianCount, 10);
     assert.equal(reference.sundayReference!.source, "weekday");
     assert.equal(reference.sundayReference!.adopted, true);
     assert.equal(reference.sundayReference!.weekdaySampleSize, 3);
     assert.equal(reference.sundayReference!.medianCount, 6);
     assert.equal(reference.sundayReference!.fallbackReason, undefined);
     assert.equal(result.matchedRecords.length, 6);
-    assert.ok(result.matchedRecords.every(item => [0, 5, 6].includes(weekday(item.date))));
+    assert.ok(result.matchedRecords.every(item => (usesFriday ? [0, 5] : [0, 5, 6]).includes(weekday(item.date))));
     assert.deepEqual(recommend(history, { discountTime, demandCycle: "summer" }).medianCount, result.medianCount);
     const preparedPopulation = prepareAreaCountCalculationPopulation(history);
     assert.deepEqual(recommend([], { discountTime, preparedPopulation }), result);
@@ -145,7 +146,9 @@ for (const discountTime of ["17", "18", "19", "20"] as const) {
 test("Saturday middle also compares ordinary Sunday, even with many ordinary Saturdays", () => {
   const date = "2026-03-21";
   assert.equal(isThreeDayHolidayMiddle(date), true);
-  const result = recommend(records({ sunday: [6, 6, 6], fallbackPeers: Array(40).fill(30), fridaySaturday: Array(30).fill(20), before: date }), { date, weekday: 6 });
+  const history = records({ sunday: [6, 6, 6], fallbackPeers: Array(40).fill(30), fridaySaturday: Array(3).fill(20), before: date });
+  history.push(...dates([6], 27, date).map((day) => record(day, 300)));
+  const result = recommend(history, { date, weekday: 6 });
   assert.equal(result.actualWeekday, "土");
   assert.equal(result.medianCount, 13);
   assert.equal(middle(result).sundayReference!.medianCount, 6);
@@ -153,7 +156,7 @@ test("Saturday middle also compares ordinary Sunday, even with many ordinary Sat
 });
 
 for (const size of [0, 1, 2]) {
-  test(`Sunday ${size}: fallback combines Sunday/Monday/Tuesday and Friday/Saturday 50:50`, () => {
+  test(`Sunday ${size}: fallback combines Sunday/Monday/Tuesday and Friday 50:50`, () => {
     const result = recommend(records({ sunday: Array(size).fill(30), fallbackPeers: Array(16).fill(30), fridaySaturday: [10, 10, 10] }));
     const reference = middle(result);
     assert.equal(result.medianCount, 20);
@@ -187,10 +190,10 @@ test("Fallback-only valid reference keeps its full median", () => {
   assert.equal(middle(result).sundayReference!.adopted, true);
 });
 
-test("Friday/Saturday-only reference and both-insufficient retain existing status", () => {
+test("Friday-only reference and both-insufficient retain existing status", () => {
   const only = recommend(records({ sunday: [6, 6], fridaySaturday: [10, 10, 10] }));
   assert.equal(only.medianCount, 10);
-  assert.equal(middle(only).adoptedSource, "金土");
+  assert.equal(middle(only).adoptedSource, "金");
   assert.equal(middle(only).sundayReference!.adopted, false);
   const none = recommend(records({ sunday: [6], fallbackPeers: [30], fridaySaturday: [10, 10] }));
   assert.equal(none.status, "insufficient");
@@ -217,8 +220,7 @@ test("Holiday, holiday eve, middle, long-holiday and Obon Sundays cannot reach S
   assert.equal(middle(result).sundayReference!.weekdaySampleSize, 2);
   assert.equal(middle(result).sundayReference!.source, "fallback_group");
   assert.equal(result.medianCount, 20);
-  // A holiday eve can still belong to the existing Friday/Saturday side.
-  // Only the ordinary Sunday side is newly restricted in this release.
+  // Both selected weekday populations exclude special calendar dates.
   assert.ok(result.matchedRecords.filter(item => getAreaCountComparisonFallbackWeekdayGroup({ date: item.date, weekday: weekday(item.date), discountTime: "17" }) === "日月火").every(item => !actuallySpecial.includes(item.date)));
   history.push(record(dates([0], 3)[0]!, 6));
   const sundayReady = recommend(history);
@@ -260,14 +262,18 @@ test("Legacy manual Tuesday-as-Sunday and captured special calendar do not suppl
   assert.equal(manual[0]!.actualWeekdayGroup, "火木日");
 });
 
-test("Obon exclusion respects captured legacy calendar and pre-rule versions", () => {
+test("15/17/19 new references exclude actual Obon dates, with unchanged legacy night policy", () => {
   const history = records({ sunday: [6, 6], fridaySaturday: [10, 10, 10] });
   const date = "2023-08-13";
   const preRule = record(date, 6, "17", { appVersion: "2026.8.9-5" });
-  assert.equal(middle(recommend([...history, preRule])).sundayReference!.weekdaySampleSize, 3);
+  assert.equal(middle(recommend([...history, preRule])).sundayReference!.weekdaySampleSize, 2);
   assert.equal(middle(recommend([...history, { ...preRule, appVersion: "2026.8.9-47" }])).sundayReference!.weekdaySampleSize, 2);
   const legacyCalendar = buildSessionAnalysisCalendarContext({ scope: "area_count", date, weekday: 0, discountTime: "17", sessionStartedAt: preRule.sessionStartedAt, manualWeekdayOverride: false, applyObonRule: false, areaDecisionBases: [] });
-  assert.equal(middle(recommend([...history, { ...preRule, appVersion: "2026.8.9-47", calendarContext: legacyCalendar }])).sundayReference!.weekdaySampleSize, 3);
+  assert.equal(middle(recommend([...history, { ...preRule, appVersion: "2026.8.9-47", calendarContext: legacyCalendar }])).sundayReference!.weekdaySampleSize, 2);
+  const legacyNightHistory = records({ sunday: [6, 6], fridaySaturday: [10, 10, 10], discountTime: "18" });
+  const beforeObon = record(date, 6, "18", { appVersion: "2026.8.9-5" });
+  assert.equal(middle(recommend([...legacyNightHistory, beforeObon], { discountTime: "18" })).sundayReference!.weekdaySampleSize, 3);
+  assert.equal(middle(recommend([...legacyNightHistory, { ...beforeObon, appVersion: "2026.8.9-47" }], { discountTime: "18" })).sundayReference!.weekdaySampleSize, 2);
 });
 
 test("Fallback 16/52 still uses short median without guard", () => {
@@ -308,15 +314,16 @@ test("Canonical normal/summer duplicates, latest observations and wrong date/are
   assert.deepEqual(history, before);
 });
 
-test("15:00 remains on its prior Friday/Saturday/Sunday reference", () => {
+test("15:00 uses only ordinary Sunday, with the historical classification preserved", () => {
   const result = recommend(plentiful("15"), { discountTime: "15" });
-  assert.equal(result.comparisonMode, "fallback_group");
+  assert.equal(result.comparisonMode, "weekday");
   assert.equal(result.actualWeekdayGroup, "金土日");
-  assert.equal(result.medianCount, 8);
+  assert.equal(result.medianCount, 6);
+  assert.equal(result.nextHolidayWeekdayReference?.weekday, "日");
   assert.equal(result.threeDayHolidayMiddleReference, undefined);
 });
 
-test("Ordinary Sunday, Tuesday, Friday and four-day-holiday rules keep their existing references", () => {
+test("Sunday and Tuesday stay stable while Friday and longer holiday runs use Friday only", () => {
   const sundayDate = "2026-07-12";
   const history = records({ sunday: [6, 6, 6], fallbackPeers: Array(20).fill(30), fridaySaturday: [10, 10, 10], before: sundayDate });
   const sunday = recommend(history, { date: sundayDate, weekday: 0 });
@@ -329,14 +336,18 @@ test("Ordinary Sunday, Tuesday, Friday and four-day-holiday rules keep their exi
   assert.equal(friday.medianCount, 10);
   for (const result of [sunday, tuesday, friday]) assert.equal(result.threeDayHolidayMiddleReference, undefined);
   const long = recommend(records({ sunday: [6, 6, 6], fallbackPeers: Array(20).fill(30), fridaySaturday: [10, 10, 10], before: "2026-05-04" }), { date: "2026-05-04", weekday: 1 });
-  assert.equal(long.comparisonMode, "fallback_group");
+  assert.equal(long.comparisonMode, "weekday");
+  assert.equal(long.nextHolidayWeekdayReference?.weekday, "金");
   assert.equal(long.medianCount, 10);
   assert.equal(long.threeDayHolidayMiddleReference, undefined);
 });
 
 test("Captured legacy adopted source and medians are preserved without new Sunday metadata", () => {
   const legacy = buildAreaCountDecisionBasis({ recommendation: recommend(records({ sunday: [6, 6], fallbackPeers: Array(20).fill(30), fridaySaturday: [10, 10, 10] })) });
-  delete legacy.threeDayHolidayMiddleReference!.sundayReference;
+  legacy.threeDayHolidayMiddleReference = {
+    fireThursdaySundaySampleSize: 22, fireThursdaySundayMedianCount: 30,
+    fridaySaturdaySampleSize: 3, fridaySaturdayMedianCount: 10, adoptedSource: "both",
+  };
   const before = copy(legacy);
   const normalized = normalizeAreaCountDecisionBasis(copy(legacy));
   assert.deepEqual(copy(normalized), before);
@@ -351,7 +362,10 @@ test("Captured legacy adopted source and medians are preserved without new Sunda
 test("Canonical winner retains its own legacy basis without supplementing new Sunday adoption metadata", () => {
   const modernBasis = buildAreaCountDecisionBasis({ recommendation: recommend(plentiful()) });
   const legacyBasis = copy(modernBasis);
-  delete legacyBasis.threeDayHolidayMiddleReference!.sundayReference;
+  legacyBasis.threeDayHolidayMiddleReference = {
+    fireThursdaySundaySampleSize: 22, fireThursdaySundayMedianCount: 30,
+    fridaySaturdaySampleSize: 3, fridaySaturdayMedianCount: 10, adoptedSource: "both",
+  };
   legacyBasis.medianCount = 20;
   const old = record(TARGET, 10, "17", { decisionBasis: legacyBasis, recordedAt: `${TARGET}T08:07:00.000Z` });
   const modern = record(TARGET, 10, "17", { decisionBasis: modernBasis });
@@ -415,9 +429,10 @@ for (const demandCycle of ["normal", "summer"] as const) {
     assert.deepEqual(copy(daily.areas[AREA].areaCountDecisionBasis), copy(basis));
     assert.equal(daily.areas[AREA].rateDecisionSnapshot?.normalRatePercent, 15);
     const calendarReference = daily.calendarContext!.areaCountReference.find(item => item.areaId === AREA)!;
-    assert.equal(calendarReference.type, "composite_weekday_and_group");
-    assert.equal(calendarReference.referenceWeekday, "日");
-    assert.deepEqual(calendarReference.referenceWeekdayGroups, ["金土"]);
+    assert.equal(calendarReference.type, "composite_weekdays");
+    assert.equal(calendarReference.referenceWeekday, null);
+    assert.deepEqual(calendarReference.referenceWeekdayGroups, []);
+    assert.deepEqual(calendarReference.referenceWeekdays, ["金", "日"]);
     const day = createReview19DaySnapshot({ capturedAt: `${TARGET}T11:35:00.000Z`, date: TARGET, demandCycle, sessions: [daily], areaCountRecords: [observed] });
     const finalized = initializeFinalizedDayDataInMemory({ currentRecords: [], daySnapshot: day, finalizedAt: day.capturedAt }).record;
     const exported = buildDirectFinalizedDayDataExportPayload({ record: finalized, exportedAt: `${TARGET}T12:00:00.000Z` });
@@ -488,16 +503,17 @@ test("Calendar metadata preserves Sunday-only, new composite and legacy group ad
   const fallback = buildAreaCountDecisionBasis({ recommendation: recommend(records({ sunday: [6, 6], fallbackPeers: Array(16).fill(30), fridaySaturday: [10, 10, 10] })) });
   const legacy = copy(fallback);
   legacy.threeDayHolidayMiddleReference = { fireThursdaySundaySampleSize: 18, fridaySaturdaySampleSize: 3, fireThursdaySundayMedianCount: 30, fridaySaturdayMedianCount: 10, adoptedSource: "both" };
-  for (const [basis, type, referenceWeekday, groups] of [
-    [both, "composite_weekday_and_group", "日", ["金土"]],
-    [only, "weekday", "日", []],
-    [fallback, "composite_weekday_groups", null, ["日月火", "金土"]],
-    [legacy, "composite_weekday_groups", null, ["火木日", "金土"]],
+  for (const [basis, type, referenceWeekday, groups, weekdays] of [
+    [both, "composite_weekdays", null, [], ["金", "日"]],
+    [only, "weekday", "日", [], undefined],
+    [fallback, "composite_weekday_and_group", "金", ["日月火"], undefined],
+    [legacy, "composite_weekday_groups", null, ["火木日", "金土"], undefined],
   ] as const) {
     const context = buildSessionAnalysisCalendarContext({ date: TARGET, weekday: 0, discountTime: "17", sessionStartedAt: `${TARGET}T08:00:00.000Z`, manualWeekdayOverride: false, areaDecisionBases: [{ areaId: AREA, basis }] })!;
     assert.equal(context.areaCountReference[0]!.type, type);
     assert.equal(context.areaCountReference[0]!.referenceWeekday, referenceWeekday);
     assert.deepEqual(context.areaCountReference[0]!.referenceWeekdayGroups, groups);
+    assert.deepEqual(context.areaCountReference[0]!.referenceWeekdays, weekdays);
   }
 });
 
@@ -545,7 +561,10 @@ test("Actual RateDisplay TSX renders captured Sunday/fallback/only/insufficient/
     recommend(records({ sunday: [6], fridaySaturday: [10, 10] })),
   ].map(recommendation => buildAreaCountDecisionBasis({ recommendation }));
   const legacy = copy(fixtures[1]!);
-  delete legacy.threeDayHolidayMiddleReference!.sundayReference;
+  legacy.threeDayHolidayMiddleReference = {
+    fireThursdaySundaySampleSize: 18, fireThursdaySundayMedianCount: 30,
+    fridaySaturdaySampleSize: 3, fridaySaturdayMedianCount: 10, adoptedSource: "both",
+  };
   const guarded = buildAreaCountDecisionBasis({ recommendation: recommend(records({ sunday: [...Array(44).fill(30), ...Array(16).fill(6)], fridaySaturday: [10, 10, 10] })) });
   const partial = copy(fixtures[0]!);
   delete partial.threeDayHolidayMiddleReference!.sundayReference!.medianCount;
