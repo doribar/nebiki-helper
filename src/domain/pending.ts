@@ -132,6 +132,7 @@ export function getNextPendingCandidate(params: {
   areaProgressMap: Record<AreaId, AreaProgress>;
   referenceAreaId: AreaId;
   deferredAreaIds?: AreaId[];
+  excludeDeferred?: boolean;
   preferredReason?: PendingReason | null;
   normalFlowOrder?: readonly AreaId[];
 }): PendingAreaCandidate | null {
@@ -141,10 +142,11 @@ export function getNextPendingCandidate(params: {
     return isAreaActiveForCurrentWork(p.areaId) &&
       (p.status === "skipped_manual" || p.status === "postponed_few");
   });
-  // 「今はスキップ」の直後だけ現在エリアを候補から外す。
-  // status自体は変えないため、別エリアへ進んだ後は通常どおり再訪できる。
+  // Exclusion is for automatic traversal only. Pending status and explicit
+  // target selection do not depend on which areas were deferred this round.
   const allPending = allPendingWithCurrent.filter(
-    (progress) => progress.areaId !== params.referenceAreaId
+    (progress) => progress.areaId !== params.referenceAreaId &&
+      (!params.excludeDeferred || !deferredSet.has(progress.areaId))
   );
 
   if (allPending.length === 0) return null;

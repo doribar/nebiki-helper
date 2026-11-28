@@ -1,6 +1,6 @@
-# 値引ヘルパー 現行引継ぎ（2026.8.9-67）
+# 値引ヘルパー 現行引継ぎ（2026.8.9-68）
 
-最終更新: 2026-11-23 JST
+最終更新 2026-11-28 JST
 
 この文書は、過去の会話を知らない新しいCodexセッションへ、現在の実装状態を渡すためのメモである。恒久的な開発ルールとリリース規則は先に `AGENTS.md` を読む。実コード・型・test・最新変更報告を優先する。
 
@@ -10,14 +10,14 @@
 
 | 項目 | 値 |
 | --- | --- |
-| ZIP | `nebiki-helper-2026.8.9-67.zip` |
-| 成果物workspace root相対path | `outputs/nebiki-helper-2026.8.9-67.zip` |
-| appVersion | `2026.8.9-67` |
-| buildId | `build-20261123-104305-jst` |
+| ZIP | `nebiki-helper-2026.8.9-68.zip` |
+| 成果物workspace root相対path | `outputs/nebiki-helper-2026.8.9-68.zip` |
+| appVersion | `2026.8.9-68` |
+| buildId | `build-20261128-175625-jst` |
 | dataSchemaVersion | `3` |
-| SHA-256 | ZIP外の`.zip.sha256` / `RELEASE_REPORT_2026.8.9-67.md`参照（自己参照回避） |
+| SHA-256 | ZIP外の`.zip.sha256` / `RELEASE_REPORT_2026.8.9-68.md`を参照 |
 
-application rootは`work/holidayReference67/nebiki-helper`。完成66 ZIP `nebiki-helper-2026.8.9-66.zip`（SHA-256 `95977c683e77e5eca1d8f565a82ee6f8c176bae0bb73cd85499186c8409fc01f`）を比較基準とした。翌日休日の15時・17時と、既存の19時三連休中日の参照を変更。詳細は`CHANGE_REPORT_2026.8.9-67.md`。
+application rootは`work/skipTraversal68/nebiki-helper`。完成67 ZIP `nebiki-helper-2026.8.9-67.zip`（SHA-256 `521a135349768fc23814b2167a2151687e349b452c127a2bbe778f643eea247d`）を比較基準とした。手動で保留エリアへ移動した後、再スキップを繰り返しても未着手へ戻れるようにした。詳細は`CHANGE_REPORT_2026.8.9-68.md`。
 
 60の符号付きglobal計算と旧snapshot互換、59注意8項目、58減少率表示、57当日global設定、56最終manyのlate15二段階、55秋商品除外/優先復帰、Done取消線/色、52祝日日曜優先、51時計、50lower期限、49夜枠撤去/Review19、46快適補正、48三連休、schema3/SQL/AGENTS/build方式を保持する。
 
@@ -25,7 +25,7 @@ application rootは`work/holidayReference67/nebiki-helper`。完成66 ZIP `nebik
 
 この作業場所には有効なGit repositoryがない。
 
-- `Get-Location`: `C:\Users\s0a6g\Documents\Codex\2026-09-05\codex-1-agents-md-agents-override-5\work\holidayReference67\nebiki-helper`
+- `Get-Location` は `C:\Users\s0a6g\Documents\Codex\2026-09-05\codex-1-agents-md-agents-override-5\work\skipTraversal68\nebiki-helper`。
 - application root直下に `.git` なし。
 - 作業workspace root、作業copy親、application rootの `git rev-parse --show-toplevel` はいずれも `fatal: not a git repository`。
 - branch、git status、recent commitは取得不能。
@@ -495,6 +495,13 @@ DB migration、SQL、RLS、grant、trigger、service role、client DELETE機能�
 
 ## 11. そのほかの現行UX
 
+### 9-68 保留エリアの巡回
+
+- 「スキップ先を選ぶ」は選んだエリアへ移動する。移動元の残数・評価・状態は維持し、明示的な再訪もできる。
+- 通常の保留ルートで「今はスキップ」を押し、通常ルートに未着手が残る場合は、既存の `pendingDeferredAreaIds` を使い、その巡回で再スキップ済みの候補を除く。残りの保留を既存の順序で巡回し、候補を使い切ったら、必要ならルートの先頭まで戻って未着手を探す。
+- 未着手がなく保留だけの場合は既存の巡回を続ける。最後の1件はスキップ不可。保留エリア間を手動で移動しても再スキップ済みの一覧を維持し、Undo・再読込で既存stateから復元する。
+- 正規完遂後の「多い・やや多い」への優先復帰は55・63と同じ処理を通る。17時の最終採用判定を優先し、未確定時だけ同じ業務日の15時の採用判定を参照する。
+
 ### 9-67 翌日休日の金曜・日曜基準
 
 - 15時・17時の元のJST業務日を既存休日カレンダーで解決する。平日→休日は両方金曜。当日と翌日が休日なら15時は日曜、17時は金曜。ちょうど三連休の中日の17時は「金曜日と日曜日の中間」。翌日が平日のケースには従来の扱いを適用する。お盆だけの平日は休日に含めない。
@@ -646,11 +653,9 @@ DB migration、SQL、RLS、grant、trigger、service role、client DELETE機能�
 
 ## 12. 最新releaseの検証結果
 
-- appVersion `2026.8.9-67`、buildId `build-20261123-104305-jst`、schema3。ZIPとSHAは§1を参照。
-- 全check **106/106 PASS**、専用 **32/32 PASS**。休日の組み合わせ、候補2／3件、曜日の除外、両側中央値・片側・不足、旧保存とexportを検証した。
-- TypeScript、production build、PWA generateSW PASS。full lintは66と同じ既存7 errors／5 warnings。変更箇所は1 errors／2 warnings（既存分を含む）、新規0件。
-- 実Edge 360／390px **48/48 PASS**。人工データで指示表示と保存を確認。実店舗端末、実Supabase、インストール済みPWAの更新は未確認。
-- 本番変更11本、他98ソース・SQL9本・AGENTS.md・過去変更報告75本は66 ZIPと同一。
+- appVersion `2026.8.9-68`、buildId `build-20261128-175625-jst`、schema3。ZIPとSHAは§1を参照。
+- 全チェック106件、TypeScript、production build、PWA generateSWが成功。lintの新規診断は0件。実Edgeの360×844・390×844で8件成功。詳細は `CHANGE_REPORT_2026.8.9-68.md` を参照。
+- 本番コードの変更は `src/domain/pending.ts` と `src/hooks/useNebikiApp.ts`。他107ソース、SQL9本、AGENTS.md、過去変更報告76本は67 ZIPとバイト一致。
 
 ## 13. 既知課題、検討中だが未実装の案
 
@@ -682,6 +687,8 @@ DB migration、SQL、RLS、grant、trigger、service role、client DELETE機能�
 - 実Supabase mutationによる9-19確認。
 
 ## 14. 次セッションが最初に確認するファイル
+
+9-68は `src/domain/pending.ts`、`useNebikiApp.ts` の `chooseSkipTargetArea`・`skipCurrentArea`・`moveToNextPendingOrDone`、`scripts/check-priority-flow55.ts` を参照。
 
 9-67は `getNextHolidayWeekdayReference`、AreaCountの通常金曜／日曜と中間採用、analysisMetadataの新旧根拠、`check-holiday-reference67.ts`を参照。
 
@@ -724,7 +731,7 @@ DB migration、SQL、RLS、grant、trigger、service role、client DELETE機能�
 1. `AGENTS.md`
 2. `CHATGPT_HANDOFF.md`
 3. `package.json`
-4. `CHANGE_REPORT_2026.8.9-67.md`（完成baselineは `CHANGE_REPORT_2026.8.9-66.md`）
+4. `CHANGE_REPORT_2026.8.9-68.md`（比較基準は `CHANGE_REPORT_2026.8.9-67.md`）
 5. `src/domain/dataVersion.ts`
 6. `src/domain/types.ts`
 7. `src/app/App.tsx`、`src/app/AppRouter.tsx`

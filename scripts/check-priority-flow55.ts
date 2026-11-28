@@ -163,6 +163,7 @@ class AppFixture {
 function invoke(node: HostNode) { assert.ok(!node.props.disabled); return (node.props.onClick as () => void | Promise<void>)(); }
 
 const SKIP = "今はスキップ（画面左スワイプ）";
+const CHOOSE_SKIP_TARGET = "スキップ先を選ぶ";
 const F: AreaId = "fry_chicken", Y: AreaId = "yakitori", C: AreaId = "chuka_fish", O: AreaId = "onigiri";
 const results: Array<{ name: string; ok: boolean }> = [], examples: unknown[] = [];
 const logLines: string[] = [];
@@ -215,6 +216,10 @@ async function judgeUi(value: AppFixture, evaluation: AreaCountEvaluation) {
   await invoke(node); await settle(value); assert.equal(value.app.state.screen, "rate_display");
   assert.equal(value.app.state.areaProgressMap[value.app.state.currentAreaId!].areaCountEvaluation, evaluation);
 }
+async function chooseSkipTarget(value: AppFixture, areaId: AreaId) {
+  await value.click(CHOOSE_SKIP_TARGET);
+  await value.click(getAreaName(areaId));
+}
 async function finish(value: AppFixture) {
   const id = value.app.state.currentAreaId; assert.ok(id); assert.equal(value.app.state.screen, "rate_display");
   const previouslyCompleted = value.app.state.areaProgressMap[id].status === "completed";
@@ -233,6 +238,114 @@ async function test(name: string, run: () => void | Promise<void>) {
   }
   results.push({ name, ok: true }); const line = `PASS ${String(results.length).padStart(2, "0")}: ${name}`; logLines.push(line); console.log(line);
 }
+
+await test("Nov 27 UI: sushi picker to fry, chuka, then untouched sushi; reload and Undo keep the route and observations", async () => {
+  DATE = "2026-11-27";
+  const sushi: AreaId = "sushi";
+  const previous = state("15", "normal", "hosomaki");
+  Object.assign(previous.areaProgressMap[F], { areaJudge: "few", areaCountEvaluation: "few", areaRateAdjustment: -10 });
+  const prior = fixture(previous);
+  let previousSnapshots: ReturnType<typeof storage.loadDailySessionSnapshots>;
+  try {
+    await judge(prior); await finish(prior);
+    previousSnapshots = storage.loadDailySessionSnapshots();
+    assert.equal(previousSnapshots.find(item => item.screen === "done")?.areas[F].areaCountEvaluation, "few");
+    assert.equal(previousSnapshots.find(item => item.screen === "done")?.areas[C].areaCountEvaluation, "normal");
+  } finally { prior.close(); }
+
+  const history = ["2026-11-20", "2026-11-13", "2026-11-06"].flatMap(date => [F, C].map(areaId => ({
+    ...getCurrentDataVersionInfo(), date, demandCycle: "normal", sessionStartedAt: `${date}T17:00:00+09:00`, recordedAt: `${date}T17:00:00+09:00`,
+    areaId, discountTime: "17", actualWeekday: "金", actualWeekdayGroup: "金土", count: areaId === F ? 100 : 35,
+  })));
+  let value = fixture(state("17"), at("17:10:00"), false, history);
+  storage.saveDailySessionSnapshots(previousSnapshots);
+  try {
+    assert.equal(value.app.actions.getCurrentAreaCountRecommendation(88).suggestedEvaluation, "slightly_few");
+    await value.click("8"); await value.click("8"); await value.click("完了"); current(value, F, "rate_display");
+    await value.click(SKIP); current(value, Y); await judgeUi(value, "normal"); await finish(value); current(value, C);
+    assert.equal(value.app.actions.getCurrentAreaCountRecommendation(35).suggestedEvaluation, "normal");
+    await value.click("3"); await value.click("5"); await value.click("完了"); current(value, C, "rate_display");
+    assert.equal(value.app.state.areaProgressMap[C].areaCountEvaluation, "normal");
+    await value.click("自動判定を手動で変更");
+    const lower = value.nodes.find(node => node.type === "button" && node.props["data-evaluation"] === "slightly_few");
+    assert.ok(lower, "manual evaluation option"); await invoke(lower); await settle(value);
+    await value.click(SKIP); current(value, O); await judgeUi(value, "normal"); await finish(value); current(value, sushi);
+
+    const progress = json(value.app.state.areaProgressMap);
+    assert.equal(progress[F].areaCount, 88); assert.equal(progress[F].areaCountEvaluation, "slightly_few");
+    assert.equal(progress[C].areaCount, 35); assert.equal(progress[C].areaCountEvaluation, "slightly_few");
+    assert.equal(progress[C].humanEvaluationDetails?.automaticEvaluation, "normal");
+    assert.equal(progress[C].humanEvaluationDetails?.resolvedEvaluation, "slightly_few");
+    for (const id of [F, C]) assert.equal(progress[id].status, "skipped_manual");
+    assert.equal(progress[sushi].status, "unstarted");
+    const recordsBefore = json(persistence());
+
+    const visited: AreaId[] = [];
+    await chooseSkipTarget(value, F); current(value, F, "rate_display"); visited.push(F);
+    assert.deepEqual(json(value.app.state.areaProgressMap), progress, "choosing a target does not skip the source");
+    await value.click(SKIP); current(value, C, "rate_display"); visited.push(C);
+    value.close(); clean(); value = new AppFixture(); value.render(); current(value, C, "rate_display");
+    await value.click(SKIP); current(value, sushi); visited.push(sushi);
+    assert.deepEqual(json(value.app.state.areaProgressMap), progress, "re-skipping changes navigation only");
+    assert.deepEqual(json(storage.loadCurrentSession()?.areaProgressMap), progress);
+    assert.deepEqual(json(persistence()), recordsBefore);
+
+    value.app.actions.undoLastAction(); value.render(); current(value, C, "rate_display");
+    await value.click(SKIP); current(value, sushi);
+    await chooseSkipTarget(value, F); current(value, F, "rate_display"); await finish(value);
+    current(value, C, "rate_display"); await finish(value); current(value, sushi);
+    assert.equal(value.app.state.areaProgressMap[F].areaCount, 88);
+    assert.equal(value.app.state.areaProgressMap[C].areaCount, 35);
+    assert.deepEqual(json(value.app.state.areaProgressMap[sushi]), progress[sushi]);
+    examples.push({ name: "Nov 27 ordinary pending", visited });
+  } finally { value.close(); }
+});
+
+await test("three pending areas visit untouched candidates before wrapping to earlier unstarted work, including after an explicit revisit", async () => {
+  DATE = "2026-11-27";
+  const earlier: AreaId = "croquette";
+  const raw = state("17", "normal", earlier);
+  for (const id of raw.normalFlowOrder ?? []) {
+    if (id === earlier) continue;
+    completed(raw.areaProgressMap[id], "17");
+    if (id === F || id === Y || id === C) Object.assign(raw.areaProgressMap[id], { status: "skipped_manual", skipReason: "manual", completedAt: undefined });
+  }
+  const value = fixture(raw, at("17:10:00"));
+  try {
+    const progress = json(value.app.state.areaProgressMap);
+    await chooseSkipTarget(value, F); current(value, F, "rate_display");
+    await value.click(SKIP); current(value, Y, "rate_display");
+    await value.click(SKIP); current(value, C, "rate_display");
+    await chooseSkipTarget(value, F); current(value, F, "rate_display");
+    await value.click(SKIP); current(value, C, "rate_display");
+    await value.click(SKIP); current(value, earlier);
+    assert.equal(value.app.state.currentFlow, "normal");
+    assert.deepEqual(json(value.app.state.areaProgressMap), progress);
+  } finally { value.close(); }
+});
+
+await test("pending-only work remains navigable with two candidates and the last area cannot be skipped", async () => {
+  DATE = "2026-11-27";
+  const raw = state("17");
+  for (const id of raw.normalFlowOrder ?? []) {
+    completed(raw.areaProgressMap[id], "17");
+    if (id === F || id === C) Object.assign(raw.areaProgressMap[id], { status: "skipped_manual", skipReason: "manual", completedAt: undefined });
+  }
+  raw.currentFlow = "pending"; raw.screen = "rate_display";
+  const value = fixture(raw, at("17:10:00"));
+  try {
+    const progress = json(value.app.state.areaProgressMap);
+    await value.click(SKIP); current(value, C, "rate_display");
+    await value.click(SKIP); current(value, F, "rate_display");
+    assert.deepEqual(json(value.app.state.areaProgressMap), progress);
+    await finish(value); current(value, C, "rate_display");
+    const lastState = json(value.app.state);
+    assert.equal(value.button(CHOOSE_SKIP_TARGET).props.disabled, true);
+    await value.click(SKIP); assert.deepEqual(json(value.app.state), lastState);
+    assert.match(value.app.derived.undoNotice ?? "", /他にスキップできるエリアがありません/);
+    await finish(value); assert.equal(value.app.state.screen, "done");
+  } finally { value.close(); }
+});
 
 for (const cycle of ["normal", "summer"] as const) for (const time of ["15", "17"] as const) {
   await test(`${cycle}/${time}: mandatory example1 uses actual count/manual/skip/two-stage completion events`, async () => {

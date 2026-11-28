@@ -2554,27 +2554,28 @@ const lateSkipNotice = useMemo(() => {
     referenceAreaId: AreaId;
     deferredAreaIds?: AreaId[];
     preferredNextReason?: PendingReason | null;
+    finishPendingPass?: boolean;
     nextSession: SessionData | null;
     timeSwitchNotice: string | null;
   }): AppState {
     const effectiveDeferredAreaIds =
       params.deferredAreaIds ?? params.prev.pendingDeferredAreaIds;
+    const nextNormalFlowAreaId = getNextNormalFlowAreaIdWithWrap(
+      params.updatedMap,
+      params.referenceAreaId,
+      params.prev.normalFlowOrder
+    );
 
     const nextCandidate = getNextPendingCandidate({
       areaProgressMap: params.updatedMap,
       referenceAreaId: params.referenceAreaId,
       deferredAreaIds: effectiveDeferredAreaIds,
+      excludeDeferred: params.finishPendingPass && nextNormalFlowAreaId !== null,
       preferredReason: params.preferredNextReason ?? null,
       normalFlowOrder: params.prev.normalFlowOrder,
     });
 
     if (!nextCandidate) {
-      const nextNormalFlowAreaId = getNextNormalFlowAreaIdWithWrap(
-        params.updatedMap,
-        params.referenceAreaId,
-        params.prev.normalFlowOrder
-      );
-
       if (nextNormalFlowAreaId) {
         return {
           ...params.prev,
@@ -3971,6 +3972,7 @@ const lateSkipNotice = useMemo(() => {
           updatedMap: prev.areaProgressMap,
           referenceAreaId: currentAreaId,
           deferredAreaIds: nextDeferredAreaIds,
+          finishPendingPass: true,
           nextSession,
           timeSwitchNotice,
         });
@@ -4026,20 +4028,21 @@ const lateSkipNotice = useMemo(() => {
 
       const targetProgress = prev.areaProgressMap[targetAreaId];
       if (!targetProgress || targetProgress.status === "completed") return prev;
+      const isPendingTarget =
+        targetProgress.status === "skipped_manual" || targetProgress.status === "postponed_few";
+      const pendingDeferredAreaIds = isPendingTarget
+        ? prev.currentFlow === "pending"
+          ? prev.pendingDeferredAreaIds
+          : [prev.currentAreaId]
+        : [];
 
       return {
         ...prev,
         currentAreaId: targetAreaId,
         lastReferenceAreaId: prev.currentAreaId,
         screen: getPendingResumeScreen(targetProgress),
-        currentFlow:
-          targetProgress.status === "skipped_manual" || targetProgress.status === "postponed_few"
-            ? "pending"
-            : "normal",
-        pendingDeferredAreaIds:
-          targetProgress.status === "skipped_manual" || targetProgress.status === "postponed_few"
-            ? [prev.currentAreaId]
-            : [],
+        currentFlow: isPendingTarget ? "pending" : "normal",
+        pendingDeferredAreaIds,
         timeSwitchNotice: null,
       };
     });
