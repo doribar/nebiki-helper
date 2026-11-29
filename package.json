@@ -1,7 +1,7 @@
 {
   "name": "nebiki-helper",
   "private": true,
-  "version": "2026.8.9-68",
+  "version": "2026.8.9-69",
   "type": "module",
   "scripts": {
     "dev": "vite",
@@ -113,7 +113,8 @@
     "check:decrease-reference64": "node --experimental-strip-types --import ./scripts/register-ts-loader.mjs scripts/check-decrease-reference64.ts",
     "check:seasonal-reference65": "node --experimental-strip-types --import ./scripts/register-ts-loader.mjs scripts/check-seasonal-reference65.ts",
     "check:area-count-boundary66": "node --experimental-strip-types --import ./scripts/register-ts-loader.mjs scripts/check-area-count-boundary66.ts",
-    "check:holiday-reference67": "node --experimental-strip-types --import ./scripts/register-ts-loader.mjs scripts/check-holiday-reference67.ts"
+    "check:holiday-reference67": "node --experimental-strip-types --import ./scripts/register-ts-loader.mjs scripts/check-holiday-reference67.ts",
+    "check:review19-night-staff69": "node --experimental-strip-types --import ./scripts/register-ts-loader.mjs scripts/check-review19-night-staff69.ts"
   },
   "dependencies": {
     "react": "^19.2.4",

@@ -364,6 +364,9 @@ export function selectLatestReview19DayCheck(
   return {
     version: 1,
     expectedAreaIds: latest.expectedAreaIds,
+    ...(typeof latest.nightStaffDiscountApplied === "boolean"
+      ? { nightStaffDiscountApplied: latest.nightStaffDiscountApplied }
+      : {}),
     ...(isBusinessMonth(latest.businessMonth) ? { businessMonth: latest.businessMonth } : {}),
     dataSchemaVersion: latest.dataSchemaVersion,
     appVersion: latest.appVersion,

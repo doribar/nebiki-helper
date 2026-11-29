@@ -15,6 +15,10 @@ import {
   cloneReview19Records,
   materializeReview19DaySnapshotHumanEvaluationsForExport,
 } from "./review19.ts";
+import {
+  getReview19NightStaffDiscountByDate,
+  REVIEW19_ANALYSIS_RULES,
+} from "./review19AnalysisPolicy.ts";
 import type { DemandCycle, Review19Result } from "./types.ts";
 
 const DEMAND_CYCLES: readonly DemandCycle[] = ["normal", "summer"];
@@ -83,11 +87,16 @@ export function buildAllReview19DataExportPayload(params: {
   exportedAt: string;
   demandCycle?: DemandCycle;
 }) {
-  const records = selectAllReview19Data(params.records).filter(
-    (record) =>
-      !params.demandCycle ||
-      normalizeDemandCycle(record.demandCycle) === params.demandCycle,
-  );
+  const allRecords = selectAllReview19Data(params.records);
+  // A cycle-filtered export still reports the same business-day flag.
+  const flagByDate = params.demandCycle ? getReview19NightStaffDiscountByDate(allRecords) : undefined;
+  const records = allRecords.flatMap((record) => {
+    if (params.demandCycle && normalizeDemandCycle(record.demandCycle) !== params.demandCycle) {
+      return [];
+    }
+    const nightStaffDiscountApplied = flagByDate?.get(record.date);
+    return [nightStaffDiscountApplied === undefined ? record : { ...record, nightStaffDiscountApplied }];
+  });
   return withDemandCycleExportFilter(buildReview19ExportPayload({
     records,
     exportedAt: params.exportedAt,
@@ -111,7 +120,10 @@ export function buildLatestReview19DataExportPayload(params: {
   const latest = selectLatestReview19Data(params.records);
   return latest
     ? buildReview19ExportPayload({
-        records: [latest],
+        records: [{
+          ...latest,
+          nightStaffDiscountApplied: getReview19NightStaffDiscountByDate(params.records).get(latest.date),
+        }],
         exportedAt: params.exportedAt,
       })
     : null;
@@ -126,6 +138,7 @@ export type FinalizedDayDataExportPayload = {
   exportedAt: string;
   exportFilter?: DemandCycleExportFilter;
   count: number;
+  review19AnalysisRules?: typeof REVIEW19_ANALYSIS_RULES;
   dataQuality: {
     completeDayCount: number;
     incompleteDayCount: number;
@@ -166,6 +179,9 @@ export function buildAllFinalizedDayDataExportPayload(params: {
       ? { exportFilter: { demandCycle: params.demandCycle } }
       : {}),
     count: records.length,
+    ...(records.some((record) => record.review19Check)
+      ? { review19AnalysisRules: REVIEW19_ANALYSIS_RULES }
+      : {}),
     dataQuality: {
       completeDayCount: records.length - incompleteDates.length,
       incompleteDayCount: incompleteDates.length,

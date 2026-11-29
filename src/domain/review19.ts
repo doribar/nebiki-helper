@@ -45,6 +45,11 @@ import {
 } from "./analysisMetadata.ts";
 import { supportsObonCalendarRule } from "./obon.ts";
 import { pickReview19HistoryStatistics } from "./review19Evaluation.ts";
+import {
+  getReview19NightStaffDiscountByDate,
+  resolveReview19NightStaffDiscountApplied,
+  REVIEW19_ANALYSIS_RULES,
+} from "./review19AnalysisPolicy.ts";
 import { isBusinessMonth, monthFromBusinessDate, resolveBusinessMonth } from "./businessMonth.ts";
 
 export const REVIEW19_RATINGS: Array<{
@@ -714,6 +719,8 @@ function normalizeReview19DayCheckSnapshot(
     analysisWeatherContext,
     productionAnalysis,
     review19Status,
+    nightStaffDiscountApplied:
+      typeof raw.nightStaffDiscountApplied === "boolean" ? raw.nightStaffDiscountApplied : undefined,
     ...ratingData,
     reviewStartedAt:
       typeof raw.reviewStartedAt === "string" ? raw.reviewStartedAt : undefined,
@@ -1010,6 +1017,18 @@ export function normalizeReview19Result(
     raw.daySnapshot,
     demandCycle,
   );
+  const nightStaffDiscountApplied = resolveReview19NightStaffDiscountApplied({
+    date: raw.date,
+    nightStaffDiscountApplied: raw.nightStaffDiscountApplied,
+    daySnapshot,
+  });
+  if (
+    daySnapshot?.date === raw.date &&
+    daySnapshot.review19Check &&
+    nightStaffDiscountApplied !== undefined
+  ) {
+    daySnapshot.review19Check.nightStaffDiscountApplied = nightStaffDiscountApplied;
+  }
   const calendarContext = buildDayAnalysisCalendarContext({
     date: raw.date,
     sessionContexts: [
@@ -1037,6 +1056,7 @@ export function normalizeReview19Result(
     ...(isBusinessMonth(raw.businessMonth) ? { businessMonth: raw.businessMonth } : {}),
     ...ratingData,
     review19Status: legacyReview19Status,
+    ...(nightStaffDiscountApplied === undefined ? {} : { nightStaffDiscountApplied }),
     demandCycle,
     calendarContext,
     analysisWeatherContext,
@@ -1133,6 +1153,8 @@ export function materializeReview19DaySnapshotHumanEvaluationsForExport<
   const cloned = JSON.parse(JSON.stringify(snapshot)) as T;
   cloned.businessMonth = resolveBusinessMonth(cloned);
   if (cloned.review19Check) {
+    cloned.review19Check.nightStaffDiscountApplied =
+      cloned.review19Check.nightStaffDiscountApplied === true;
     cloned.review19Check.businessMonth = resolveBusinessMonth({
       date: cloned.date,
       businessMonth: cloned.review19Check.businessMonth,
@@ -1165,6 +1187,7 @@ export function materializeReview19ResultHumanEvaluationsForExport(
 ): Review19Result {
   const cloned = JSON.parse(JSON.stringify(record)) as Review19Result;
   cloned.businessMonth = resolveBusinessMonth(cloned);
+  cloned.nightStaffDiscountApplied = resolveReview19NightStaffDiscountApplied(record) === true;
   materializeLegacyReview19AreaEvaluationsForExport(cloned.areaEvaluations);
   materializeLegacyManualAreaSnapshotsForExport(cloned.snapshot?.areas);
   if (cloned.daySnapshot) {
@@ -1172,6 +1195,9 @@ export function materializeReview19ResultHumanEvaluationsForExport(
       materializeReview19DaySnapshotHumanEvaluationsForExport(
         cloned.daySnapshot,
       );
+    if (cloned.daySnapshot.date === cloned.date && cloned.daySnapshot.review19Check) {
+      cloned.daySnapshot.review19Check.nightStaffDiscountApplied = cloned.nightStaffDiscountApplied;
+    }
   }
   return cloned;
 }
@@ -1234,8 +1260,14 @@ export function buildReview19ExportPayload(params: {
   exportedAt: string;
 }) {
   const records = cloneReview19Records(params.records)
-    .map(materializeReview19ResultHumanEvaluationsForExport)
     .filter((record) => record.review19Status === "recorded");
+  const flagByDate = getReview19NightStaffDiscountByDate(records);
+  const exportRecords = records.map((record) =>
+    materializeReview19ResultHumanEvaluationsForExport({
+      ...record,
+      nightStaffDiscountApplied: flagByDate.get(record.date) ?? false,
+    })
+  );
   const incompleteRecords = records
     .filter((record) => !record.dataQuality.complete)
     .map((record) => ({
@@ -1251,6 +1283,7 @@ export function buildReview19ExportPayload(params: {
     version: 1,
     ...getCurrentDataVersionInfo(),
     exportedAt: params.exportedAt,
+    review19AnalysisRules: REVIEW19_ANALYSIS_RULES,
     count: records.length,
     dataQuality: {
       recordedCount: records.length,
@@ -1258,7 +1291,7 @@ export function buildReview19ExportPayload(params: {
       incompleteRecordCount: incompleteRecords.length,
       incompleteRecords,
     },
-    records,
+    records: exportRecords,
   };
 }
 

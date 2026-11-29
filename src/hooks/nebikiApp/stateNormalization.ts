@@ -723,22 +723,26 @@ export function normalizeLoadedState(
   const session = normalizeSessionData(loaded.session);
   const normalizedReview19 = normalizeReview19Result((loaded as Partial<AppState>).review19);
   const reviewScreens: ScreenName[] = ["review19_weather", "review19", "review19_done"];
-  const canResumeUnstoredReview19 = Boolean(
-    (loaded.screen === "review19" || loaded.screen === "review19_weather") &&
-      normalizedReview19 &&
-      !normalizedReview19.recordedAt &&
-      session &&
-      normalizedReview19.date === session.date &&
-      normalizedReview19.sessionStartedAt === session.startedAt,
+  const matchingReview19 = normalizedReview19 && session &&
+    normalizedReview19.date === session.date &&
+    normalizedReview19.sessionStartedAt === session.startedAt
+    ? normalizedReview19
+    : null;
+  // Keep matching unsaved observations for recovery. A complete same-day
+  // record with the flag can also be reopened to correct it after a reload.
+  const canResumeReview19 = matchingReview19 && (
+    matchingReview19.recordedAt
+      ? (loaded.screen === "review19" || loaded.screen === "review19_done") &&
+        matchingReview19.date === initialSessionDraft.date &&
+        matchingReview19.review19Status === "recorded" &&
+        typeof matchingReview19.nightStaffDiscountApplied === "boolean" &&
+        matchingReview19.dataQuality?.complete
+      : loaded.screen === "review19" || loaded.screen === "review19_weather"
   );
-  // A failed authoritative save leaves the complete Review19 in
-  // current-session. Preserve only that internally consistent, not-yet-saved
-  // review so a reload can retry without re-entry. Completed or mismatched
-  // review states retain the previous start/null normalization.
-  const screen = reviewScreens.includes(loaded.screen) && !canResumeUnstoredReview19
+  const screen = reviewScreens.includes(loaded.screen) && !canResumeReview19
     ? "start"
     : loaded.screen;
-  const review19 = reviewScreens.includes(loaded.screen) && !canResumeUnstoredReview19
+  const review19 = reviewScreens.includes(loaded.screen) && !canResumeReview19
     ? null
     : normalizedReview19;
   const normalizedSessionDraft =

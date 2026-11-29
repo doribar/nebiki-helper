@@ -760,6 +760,8 @@ export type DailySessionSnapshot = {
 
 export type Review19DayCheckSnapshot = {
   version: 1;
+  /** 営業日単位の観測条件。旧記録の欠損は未チェックとして扱う。 */
+  nightStaffDiscountApplied?: boolean;
   /** 営業日由来の分析カテゴリ（1..12）。schema-3旧recordでは欠損を保持する。 */
   businessMonth?: number;
   /** Route captured at creation; optional for schema-3 legacy records. */
@@ -816,6 +818,8 @@ export type Review19DaySnapshot = {
 };
 
 export type Review19Result = {
+  /** 19時チェック前に夜担当が値引したか。同じ日の全エリアに共通。 */
+  nightStaffDiscountApplied?: boolean;
   /** 営業日date由来の分析カテゴリ（1..12）。判定入力には使わない。 */
   businessMonth?: number;
   expectedAreaIds?: AreaId[];
@@ -1043,6 +1047,9 @@ export type UseNebikiAppActions = {
     humanEvaluationSelection?: HumanEvaluationSelection,
   ) => void;
   skipReview19Area: (areaId: AreaId) => void;
+  setReview19NightStaffDiscountApplied: (applied: boolean) => void;
+  editReview19NightStaffDiscount: () => void;
+  saveReview19NightStaffDiscount: () => Promise<void>;
   startReview19AfterWeather: () => void;
   saveReview19: (
     latestAreaCount?: {

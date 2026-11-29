@@ -16,6 +16,7 @@ import {
   buildReview19ExportPayload,
   createInitialReview19Result,
 } from "../src/domain/review19.ts";
+import { REVIEW19_ANALYSIS_RULES } from "../src/domain/review19AnalysisPolicy.ts";
 import type { Review19DaySnapshot } from "../src/domain/types.ts";
 import {
   getNextDoneDiscountInfo,
@@ -151,6 +152,9 @@ function assertPublicHookContract(): void {
       "advanceFinalTimeStep",
       "updateReview19AreaCount",
       "skipReview19Area",
+      "setReview19NightStaffDiscountApplied",
+      "editReview19NightStaffDiscount",
+      "saveReview19NightStaffDiscount",
       "startReview19AfterWeather",
       "saveReview19",
       "startAreaCountCorrection",
@@ -427,6 +431,8 @@ function assertExportJsonCharacterization(): void {
   let newPolicyCopies = 0;
   let expectedRouteCopies = 0;
   let businessMonthCopies = 0;
+  let nightStaffFlagCopies = 0;
+  let review19AnalysisRulesCopies = 0;
   const signedRateFields = {
     calculationOrder: "global_before_lower_limit_v1",
     normalRateBeforeGlobalAdjustmentPercent: 35,
@@ -438,6 +444,16 @@ function assertExportJsonCharacterization(): void {
   assert.equal(rate.displayedNormalRatePercent, 35);
   assert.equal(rate.displayedManyRatePercent, 45);
   const legacyJson = JSON.stringify(JSON.parse(json), (key, value) => {
+    if (key === "review19AnalysisRules") {
+      assert.deepEqual(value, REVIEW19_ANALYSIS_RULES);
+      review19AnalysisRulesCopies += 1;
+      return undefined;
+    }
+    if (key === "nightStaffDiscountApplied") {
+      assert.equal(value, false);
+      nightStaffFlagCopies += 1;
+      return undefined;
+    }
     if (Object.prototype.hasOwnProperty.call(signedRateFields, key)) {
       assert.equal(value, signedRateFields[key as keyof typeof signedRateFields]);
       signedRateCopies.set(key, (signedRateCopies.get(key) ?? 0) + 1);
@@ -466,6 +482,8 @@ function assertExportJsonCharacterization(): void {
   assert.equal(newPolicyCopies, 2);
   assert.ok(expectedRouteCopies > 0);
   assert.equal(businessMonthCopies, 4);
+  assert.equal(nightStaffFlagCopies, 2);
+  assert.equal(review19AnalysisRulesCopies, 2);
   // Automatic and all-data exports each retain all three signed-order fields.
   // Only those explicitly verified additions are excluded from the old golden.
   for (const key of Object.keys(signedRateFields)) assert.equal(signedRateCopies.get(key), 2);
@@ -493,6 +511,7 @@ function assertExportJsonCharacterization(): void {
     "appVersion",
     "buildId",
     "exportedAt",
+    "review19AnalysisRules",
     "count",
     "dataQuality",
     "records",
@@ -506,6 +525,7 @@ function assertExportJsonCharacterization(): void {
     "exportedAt",
     "dailyData",
     "review19Data",
+    "review19AnalysisRules",
     "dataQuality",
   ]);
 }

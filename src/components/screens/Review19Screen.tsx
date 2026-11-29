@@ -97,6 +97,9 @@ type Review19ScreenProps = {
   items: Review19AreaItem[];
   referenceConditionLabel: string | null;
   calculatorDraftScope: string;
+  nightStaffDiscountApplied: boolean;
+  onChangeNightStaffDiscountApplied: (applied: boolean) => void;
+  onSaveNightStaffDiscount?: () => void;
   onCompleteArea: (
     areaId: AreaId,
     count: number,
@@ -118,6 +121,9 @@ export function Review19Screen({
   items,
   referenceConditionLabel,
   calculatorDraftScope,
+  nightStaffDiscountApplied,
+  onChangeNightStaffDiscountApplied,
+  onSaveNightStaffDiscount,
   onCompleteArea,
   onSave,
   onGoBack,
@@ -373,6 +379,40 @@ export function Review19Screen({
     ),
   });
 
+  const nightStaffDiscountField = (
+    <div>
+      <label
+        onTouchStart={(event) => {
+          cancelSwipeGesture();
+          event.stopPropagation();
+        }}
+        style={{
+          display: "flex",
+          alignItems: "center",
+          gap: 8,
+          minHeight: 44,
+          marginTop: 8,
+          fontSize: 14,
+          fontWeight: 700,
+          cursor: "pointer",
+        }}
+      >
+        <input
+          type="checkbox"
+          checked={nightStaffDiscountApplied}
+          onChange={(event) => onChangeNightStaffDiscountApplied(event.currentTarget.checked)}
+          style={{ width: 18, height: 18, margin: 0, flexShrink: 0 }}
+        />
+        夜担当による値引あり
+      </label>
+      {onSaveNightStaffDiscount && (
+        <button type="button" onClick={onSaveNightStaffDiscount} style={subActionButtonStyle}>
+          変更を保存
+        </button>
+      )}
+    </div>
+  );
+
   if (!activeItem) {
     return (
       <main
@@ -405,6 +445,7 @@ export function Review19Screen({
           <div style={{ marginTop: 8, fontSize: 14, color: "#555" }}>
             記録対象のエリアがありません。
           </div>
+          {nightStaffDiscountField}
         </section>
         <div style={{ marginTop: 16 }}>
           <PrimaryButton onClick={onReturnHome}>トップに戻る</PrimaryButton>
@@ -451,6 +492,7 @@ export function Review19Screen({
         <div style={{ fontSize: 14, color: "#555", lineHeight: 1.7 }}>
           17時値引き後、19:00時点で消費期限が今日までの商品が何個残っているかを記録します。
         </div>
+        {nightStaffDiscountField}
       </section>
 
       <section style={{ ...cardStyle, marginTop: 16 }}>

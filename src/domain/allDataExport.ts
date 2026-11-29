@@ -5,6 +5,10 @@ import {
   materializeReview19DaySnapshotHumanEvaluationsForExport,
   materializeReview19ResultHumanEvaluationsForExport,
 } from "./review19.ts";
+import {
+  getReview19NightStaffDiscountByDate,
+  REVIEW19_ANALYSIS_RULES,
+} from "./review19AnalysisPolicy.ts";
 import type { Review19DaySnapshot, Review19Result } from "./types.ts";
 
 const JST_TIME_ZONE = "Asia/Tokyo";
@@ -41,6 +45,7 @@ export type AllDataExportPayload = {
   exportedAt: string;
   dailyData: Review19DaySnapshot[];
   review19Data: Review19Result[];
+  review19AnalysisRules?: typeof REVIEW19_ANALYSIS_RULES;
   dataQuality: AllDataExportDataQuality;
 };
 
@@ -169,8 +174,7 @@ export function buildAllDataExportPayload(params: {
   versionInfo?: AllDataExportVersionInfo;
 }): AllDataExportPayload {
   const normalizedDaily = params.dailyData
-    .map(normalizeReview19DaySnapshotDemandCycle)
-    .map(materializeReview19DaySnapshotHumanEvaluationsForExport);
+    .map(normalizeReview19DaySnapshotDemandCycle);
   const validDaily = normalizedDaily.filter((item) =>
     isValidJstDateString(item.date),
   );
@@ -182,9 +186,13 @@ export function buildAllDataExportPayload(params: {
   });
   const dailyDates = new Set(latestDailyByDate.keys());
 
-  const normalizedReview19 = params.review19Data
-    .map(cloneReview19ResultWithDemandCycle)
-    .map(materializeReview19ResultHumanEvaluationsForExport);
+  const normalizedReview19 = params.review19Data.map(cloneReview19ResultWithDemandCycle);
+  const flagByDate = getReview19NightStaffDiscountByDate([
+    ...normalizedReview19,
+    ...validDaily.flatMap((day) =>
+      day.review19Check ? [{ ...day.review19Check, date: day.date }] : []
+    ),
+  ]);
   const applicableReview19 = normalizedReview19.filter(
     (item) => item.review19Status !== "not_applicable",
   );
@@ -211,9 +219,21 @@ export function buildAllDataExportPayload(params: {
 
   const dailyData = [...latestDailyByDate.values()]
     .sort((a, b) => a.date.localeCompare(b.date))
-    .map(clone);
+    .map(materializeReview19DaySnapshotHumanEvaluationsForExport)
+    .map((snapshot) => {
+      const cloned = clone(snapshot);
+      const applied = flagByDate.get(cloned.date);
+      if (cloned.review19Check && applied !== undefined) {
+        cloned.review19Check.nightStaffDiscountApplied = applied;
+      }
+      return cloned;
+    });
   const review19Data = [...latestReview19ByDate.values()]
     .sort((a, b) => a.date.localeCompare(b.date))
+    .map((record) => materializeReview19ResultHumanEvaluationsForExport({
+      ...record,
+      nightStaffDiscountApplied: flagByDate.get(record.date) ?? false,
+    }))
     .map(clone);
   const versionInfo = params.versionInfo ?? resolveCurrentVersionInfo();
 
@@ -224,6 +244,9 @@ export function buildAllDataExportPayload(params: {
     exportedAt: params.exportedAt,
     dailyData,
     review19Data,
+    ...(review19Data.length || dailyData.some((snapshot) => snapshot.review19Check)
+      ? { review19AnalysisRules: REVIEW19_ANALYSIS_RULES }
+      : {}),
     dataQuality: {
       sourceDailyCount: params.dailyData.length,
       sourceReview19Count: params.review19Data.length,

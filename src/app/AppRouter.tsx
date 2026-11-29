@@ -26,6 +26,8 @@ type AppRouterProps = {
 
 export function AppRouter({ app, testNow, onOpenSettings }: AppRouterProps) {
   const { state, derived, actions } = app;
+  const canCorrectReview19 = state.review19?.review19Status === "recorded" &&
+    Boolean(state.review19.recordedAt) && state.review19.dataQuality?.complete === true;
   const handleReturnHome = () => {
     const ok = window.confirm(
       "トップ画面に戻りますか？\n現在の画面を離れます。必要ならキャンセルしてください。"
@@ -275,6 +277,11 @@ export function AppRouter({ app, testNow, onOpenSettings }: AppRouterProps) {
         <Review19Screen
           items={derived.review19Items}
           referenceConditionLabel={derived.review19ReferenceLabel}
+          nightStaffDiscountApplied={state.review19?.nightStaffDiscountApplied === true}
+          onChangeNightStaffDiscountApplied={actions.setReview19NightStaffDiscountApplied}
+          onSaveNightStaffDiscount={
+            canCorrectReview19 ? actions.saveReview19NightStaffDiscount : undefined
+          }
           calculatorDraftScope={
             state.review19?.sessionStartedAt ?? state.session?.startedAt ?? "review19-session"
           }
@@ -295,6 +302,10 @@ export function AppRouter({ app, testNow, onOpenSettings }: AppRouterProps) {
     case "review19_done":
       return (
         <Review19DoneScreen
+          nightStaffDiscountApplied={state.review19?.nightStaffDiscountApplied === true}
+          onEditNightStaffDiscount={
+            canCorrectReview19 ? actions.editReview19NightStaffDiscount : undefined
+          }
           onExportReview19Data={actions.exportCompletedReview19Data}
           onGoBack={actions.goBackOneScreen}
           onReturnHome={handleReturnHome}

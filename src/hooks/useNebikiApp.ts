@@ -1223,6 +1223,8 @@ export function useNebikiApp(params?: { testNow?: Date | null }): UseNebikiAppRe
 
   useEffect(() => {
     if (isTestMode || retiredNightRecoveryPendingRef.current || !state.review19) return;
+    // Corrections to a completed review are local drafts until the save succeeds.
+    if (state.review19.recordedAt && state.screen !== "review19_done") return;
     if (
       state.screen !== "review19_weather" &&
       state.screen !== "review19" &&
@@ -3839,12 +3841,29 @@ const lateSkipNotice = useMemo(() => {
       return;
     }
 
+    const unfinishedReview = state.screen === "review19" && state.review19 && !state.review19.recordedAt
+      ? state.review19
+      : null;
+    const leavingUnfinishedReview = unfinishedReview && previousSnapshot &&
+      previousSnapshot.state.screen !== "review19" && previousSnapshot.state.screen !== "review19_weather";
+    if (leavingUnfinishedReview && !isTestMode &&
+        !persistReview19SourceStateSafely(state, "review19-source-before-back")) return;
+
     const historyResult = popNavigationHistory(screenHistoryRef.current);
     if (!historyResult.previousSnapshot) return;
 
     screenHistoryRef.current = historyResult.history;
     suppressHistoryPushRef.current = true;
-    restoreNavigationSnapshot(historyResult.previousSnapshot);
+    const destination = historyResult.previousSnapshot;
+    const sameReviewSource = leavingUnfinishedReview &&
+      destination.state.session?.startedAt === unfinishedReview.sessionStartedAt &&
+      destination.state.session.date === unfinishedReview.date;
+    if (leavingUnfinishedReview && destination.state.screen === "start") {
+      autoTransitionInFlightKeyRef.current = null;
+    }
+    restoreNavigationSnapshot(sameReviewSource
+      ? { ...destination, state: { ...destination.state, review19: unfinishedReview } }
+      : destination);
     setUndoNotice(null);
   }
 
@@ -4607,6 +4626,35 @@ const lateSkipNotice = useMemo(() => {
     });
   }
 
+  function setReview19NightStaffDiscountApplied(applied: boolean) {
+    const activeReview = state.review19;
+    if (state.screen !== "review19" || !activeReview || review19SaveInFlightRef.current) return;
+    const actionTimestamp = getRuntimeNow().toISOString();
+    setState((prev) => {
+      const review = prev.review19;
+      if (prev.screen !== "review19" || !review ||
+          review.date !== activeReview.date ||
+          review.sessionStartedAt !== activeReview.sessionStartedAt ||
+          (review.nightStaffDiscountApplied === true) === applied) return prev;
+      return {
+        ...prev,
+        review19: {
+          ...review,
+          nightStaffDiscountApplied: applied,
+          sourceUpdatedAt: advanceReview19SourceUpdatedAt(review, actionTimestamp),
+        },
+      };
+    });
+  }
+
+  function editReview19NightStaffDiscount() {
+    setState((prev) => {
+      if (prev.screen !== "review19_done" || !prev.review19?.recordedAt ||
+          prev.review19.review19Status !== "recorded" || !prev.review19.dataQuality.complete) return prev;
+      return { ...prev, screen: "review19" };
+    });
+  }
+
   function updateReview19AreaCount(
     areaId: AreaId,
     count: number,
@@ -4745,6 +4793,7 @@ const lateSkipNotice = useMemo(() => {
     if ((state.screen !== "review19" && state.screen !== "review19_done") || !state.review19) return null;
 
     const businessMonth = monthFromBusinessDate(state.review19.date);
+    const nightStaffDiscountApplied = state.review19.nightStaffDiscountApplied === true;
     const completedAt = getRuntimeNow().toISOString();
     const latestAreaCounts: Partial<Record<AreaId, number>> = latestAreaCount
       ? { [latestAreaCount.areaId]: Math.max(0, Math.round(latestAreaCount.count)) }
@@ -4870,6 +4919,7 @@ const lateSkipNotice = useMemo(() => {
         version: 1,
         ...getCurrentDataVersionInfo(),
         businessMonth,
+        nightStaffDiscountApplied,
         demandCycle: state.review19.demandCycle,
         review19Status: "recorded",
         recordedAt,
@@ -4902,6 +4952,7 @@ const lateSkipNotice = useMemo(() => {
       ...review19WithoutReference,
       ...getCurrentDataVersionInfo(),
       businessMonth,
+      nightStaffDiscountApplied,
       review19Status: "recorded",
       ratingStatus: "not_collected",
       ratings: null,
@@ -4933,13 +4984,36 @@ const lateSkipNotice = useMemo(() => {
       humanEvaluationSelection?: HumanEvaluationSelection;
     },
     latestExcludedAreaId?: AreaId,
+    nightStaffDiscountOnly = false,
   ) {
     if (retiredNightRecoveryPendingRef.current) {
       await preserveRetiredNightOperations();
       if (retiredNightRecoveryPendingRef.current) return;
     }
     if (review19SaveInFlightRef.current) return;
-    const recordedReview = buildRecordedReview19Result(latestAreaCount, latestExcludedAreaId);
+    const review = state.review19;
+    if (nightStaffDiscountOnly && (state.screen !== "review19" ||
+        review?.review19Status !== "recorded" || !review.recordedAt ||
+        !review.dataQuality.complete)) return;
+    const daySnapshot = review?.daySnapshot;
+    const dayCheck = daySnapshot?.review19Check;
+    let recordedReview: Review19Result | null;
+    if (nightStaffDiscountOnly && review && daySnapshot && dayCheck) {
+      // A flag-only correction must not rebuild observations or their analysis.
+      const nightStaffDiscountApplied = review.nightStaffDiscountApplied === true;
+      const sourceUpdatedAt = advanceReview19SourceUpdatedAt(review, getRuntimeNow().toISOString());
+      recordedReview = {
+        ...review,
+        nightStaffDiscountApplied,
+        sourceUpdatedAt,
+        daySnapshot: {
+          ...daySnapshot,
+          review19Check: { ...dayCheck, nightStaffDiscountApplied, sourceUpdatedAt },
+        },
+      };
+    } else {
+      recordedReview = buildRecordedReview19Result(latestAreaCount, latestExcludedAreaId);
+    }
     if (!recordedReview?.dataQuality.complete) return;
 
     if (!isTestMode) {
@@ -5530,6 +5604,9 @@ const lateSkipNotice = useMemo(() => {
       if (!persistReview19SourceStateSafely(state, "review19-source-before-reset")) {
         return;
       }
+      if (state.review19 && !state.review19.recordedAt) {
+        autoTransitionInFlightKeyRef.current = null;
+      }
     }
 
     if (!isTestMode) {
@@ -5636,6 +5713,9 @@ const lateSkipNotice = useMemo(() => {
       advanceFinalTimeStep,
       updateReview19AreaCount,
       skipReview19Area,
+      setReview19NightStaffDiscountApplied,
+      editReview19NightStaffDiscount,
+      saveReview19NightStaffDiscount: () => saveReview19(undefined, undefined, true),
       startReview19AfterWeather,
       saveReview19,
       startAreaCountCorrection,

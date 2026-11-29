@@ -81,6 +81,11 @@ export function createReview19StartState(params: {
     excludedAreaIds: sourceState.review19ExcludedAreaIds.filter(isAreaActiveForCurrentWork),
     expectedAreaIds: getOperationalAreaRoute(session.date, sourceState.normalFlowOrder ?? Object.keys(sourceState.areaProgressMap)),
   });
+  const unfinishedReview19 = [currentState.review19, sourceState.review19].find((review) =>
+    review?.date === session.date &&
+    review.sessionStartedAt === session.startedAt &&
+    !review.recordedAt,
+  );
   const reviewTemperatureComfort = resolveSessionTemperatureComfort({
     date: reviewDraft.date,
     discountTime: "19",
@@ -104,8 +109,9 @@ export function createReview19StartState(params: {
     pendingDeferredAreaIds: [],
     timeSwitchNotice: null,
     review19: {
-      ...initialReview19,
-      reference: createReview19Reference(
+      ...(unfinishedReview19 ?? initialReview19),
+      nightStaffDiscountApplied: unfinishedReview19?.nightStaffDiscountApplied === true,
+      reference: unfinishedReview19?.reference ?? createReview19Reference(
         reviewDraft,
         reviewTemperatureComfort,
         supportsObonCalendarRule(session.appVersion),

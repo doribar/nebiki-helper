@@ -7,6 +7,7 @@ import type {
 import { getCurrentDataVersionInfo } from "./dataVersion.ts";
 import { normalizeReview19DaySnapshotDemandCycle } from "./finalizedDayData.ts";
 import { materializeReview19DaySnapshotHumanEvaluationsForExport } from "./review19.ts";
+import { REVIEW19_ANALYSIS_RULES } from "./review19AnalysisPolicy.ts";
 
 const DAY_EXPORT_DISCOUNT_TIMES: DiscountTime[] = ["15", "17", "18", "19", "20"];
 
@@ -27,6 +28,7 @@ export type AutomaticDayExportPayload = {
   date: string;
   trigger: "final-counts-complete";
   dataQuality: AutomaticDayExportDataQuality;
+  review19AnalysisRules?: typeof REVIEW19_ANALYSIS_RULES;
   daySnapshot: Review19DaySnapshot;
 };
 
@@ -125,6 +127,7 @@ export function buildAutomaticDayExportPayload(params: {
       ...params,
       daySnapshot,
     }),
+    ...(daySnapshot.review19Check ? { review19AnalysisRules: REVIEW19_ANALYSIS_RULES } : {}),
     daySnapshot,
   };
 }

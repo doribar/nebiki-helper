@@ -14,6 +14,10 @@ import {
 } from "./analysisMetadata.ts";
 import { normalizeDemandCycle } from "./demandCycle.ts";
 import { supportsObonCalendarRule } from "./obon.ts";
+import {
+  canUseReview19CountInMultiDayAnalysis,
+  getReview19NightStaffDiscountByDate,
+} from "./review19AnalysisPolicy.ts";
 import type {
   AreaId,
   DemandCycle,
@@ -109,8 +113,10 @@ function buildHistoricalReview19AreaCountRecords(params: {
   date: string;
   historicalRecords: readonly Review19Result[];
 }): AreaCountRecord[] {
+  const flagByDate = getReview19NightStaffDiscountByDate(params.historicalRecords);
   return params.historicalRecords.flatMap((record): AreaCountRecord[] => {
     if (record.review19Status !== "recorded") return [];
+    if (!canUseReview19CountInMultiDayAnalysis(record, flagByDate)) return [];
     if (record.date >= params.date) return [];
     if (record.excludedAreaIds.includes(params.areaId)) return [];
 
@@ -171,8 +177,10 @@ export function prepareReview19HistoryPopulation(
   historicalRecords: readonly Review19Result[],
 ): Review19HistoryPopulation {
   const records: AreaCountRecord[] = [];
+  const flagByDate = getReview19NightStaffDiscountByDate(historicalRecords);
   for (const record of historicalRecords) {
     if (record.review19Status !== "recorded") continue;
+    if (!canUseReview19CountInMultiDayAnalysis(record, flagByDate)) continue;
     const weekday = resolveReview19RecordWeekday(record);
     if (weekday === null) continue;
     const calendarContext = resolveReview19RecordCalendarContext(record);
