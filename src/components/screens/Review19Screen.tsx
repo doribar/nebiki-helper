@@ -380,37 +380,38 @@ export function Review19Screen({
   });
 
   const nightStaffDiscountField = (
-    <div>
-      <label
-        onTouchStart={(event) => {
-          cancelSwipeGesture();
-          event.stopPropagation();
-        }}
-        style={{
-          display: "flex",
-          alignItems: "center",
-          gap: 8,
-          minHeight: 44,
-          marginTop: 8,
-          fontSize: 14,
-          fontWeight: 700,
-          cursor: "pointer",
-        }}
-      >
-        <input
-          type="checkbox"
-          checked={nightStaffDiscountApplied}
-          onChange={(event) => onChangeNightStaffDiscountApplied(event.currentTarget.checked)}
-          style={{ width: 18, height: 18, margin: 0, flexShrink: 0 }}
-        />
-        夜担当による値引あり
-      </label>
-      {onSaveNightStaffDiscount && (
-        <button type="button" onClick={onSaveNightStaffDiscount} style={subActionButtonStyle}>
-          変更を保存
-        </button>
-      )}
-    </div>
+    <label
+      onTouchStart={(event) => {
+        cancelSwipeGesture();
+        event.stopPropagation();
+      }}
+      style={{
+        display: "flex",
+        alignItems: "center",
+        justifySelf: "center",
+        gap: 6,
+        minWidth: 0,
+        maxWidth: "100%",
+        minHeight: 44,
+        fontSize: 14,
+        fontWeight: 700,
+        lineHeight: 1.3,
+        cursor: "pointer",
+      }}
+    >
+      <input
+        type="checkbox"
+        checked={nightStaffDiscountApplied}
+        onChange={(event) => onChangeNightStaffDiscountApplied(event.currentTarget.checked)}
+        style={{ width: 18, height: 18, margin: 0, flexShrink: 0 }}
+      />
+      <span style={{ minWidth: 0, overflowWrap: "anywhere" }}>夜担当による値引あり</span>
+    </label>
+  );
+  const saveNightStaffDiscountButton = onSaveNightStaffDiscount && (
+    <button type="button" onClick={onSaveNightStaffDiscount} style={subActionButtonStyle}>
+      変更を保存
+    </button>
   );
 
   if (!activeItem) {
@@ -445,7 +446,10 @@ export function Review19Screen({
           <div style={{ marginTop: 8, fontSize: 14, color: "#555" }}>
             記録対象のエリアがありません。
           </div>
-          {nightStaffDiscountField}
+          <div style={{ marginTop: 8 }}>
+            {nightStaffDiscountField}
+            {saveNightStaffDiscountButton}
+          </div>
         </section>
         <div style={{ marginTop: 16 }}>
           <PrimaryButton onClick={onReturnHome}>トップに戻る</PrimaryButton>
@@ -492,23 +496,26 @@ export function Review19Screen({
         <div style={{ fontSize: 14, color: "#555", lineHeight: 1.7 }}>
           17時値引き後、19:00時点で消費期限が今日までの商品が何個残っているかを記録します。
         </div>
-        {nightStaffDiscountField}
+        {saveNightStaffDiscountButton && (
+          <div style={{ marginTop: 8 }}>{saveNightStaffDiscountButton}</div>
+        )}
       </section>
 
       <section style={{ ...cardStyle, marginTop: 16 }}>
         <div
           style={{
-            display: "flex",
-            justifyContent: "space-between",
+            display: "grid",
+            gridTemplateColumns: "max-content minmax(0, 1fr) max-content",
             alignItems: "center",
-            gap: 12,
+            gap: 8,
             marginBottom: 12,
           }}
         >
-          <div style={{ fontSize: 13, fontWeight: 800, color: "#555" }}>
+          <div style={{ fontSize: 13, fontWeight: 800, color: "#555", whiteSpace: "nowrap" }}>
             {activeIndex + 1} / {items.length}
           </div>
-          <div style={{ fontSize: 13, fontWeight: 800, color: "#555" }}>
+          {nightStaffDiscountField}
+          <div style={{ fontSize: 13, fontWeight: 800, color: "#555", whiteSpace: "nowrap", textAlign: "right" }}>
             入力済み {recordedCount} / {targetCount}
           </div>
         </div>

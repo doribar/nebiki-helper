@@ -1,6 +1,6 @@
-# 値引ヘルパー 現行引継ぎ（2026.8.9-69）
+# 値引ヘルパー 現行引継ぎ（2026.8.9-70）
 
-最終更新 2026-11-30 JST
+最終更新 2026-12-01 JST
 
 この文書は、過去の会話を知らない新しいCodexセッションへ、現在の実装状態を渡すためのメモである。恒久的な開発ルールとリリース規則は先に `AGENTS.md` を読む。実コード・型・test・最新変更報告を優先する。
 
@@ -10,14 +10,14 @@
 
 | 項目 | 値 |
 | --- | --- |
-| ZIP | `nebiki-helper-2026.8.9-69.zip` |
-| 成果物workspace root相対path | `outputs/nebiki-helper-2026.8.9-69.zip` |
-| appVersion | `2026.8.9-69` |
-| buildId | `build-20261130-001837-jst` |
+| ZIP | `nebiki-helper-2026.8.9-70.zip` |
+| 成果物workspace root相対path | `outputs/nebiki-helper-2026.8.9-70.zip` |
+| appVersion | `2026.8.9-70` |
+| buildId | `build-20261201-202642-jst` |
 | dataSchemaVersion | `3` |
-| SHA-256 | ZIP外の`.zip.sha256` / `RELEASE_REPORT_2026.8.9-69.md`を参照 |
+| SHA-256 | ZIP外の`.zip.sha256` / `RELEASE_REPORT_2026.8.9-70.md`を参照 |
 
-application rootは`work/reviewNight69/nebiki-helper`。完成68 ZIP `nebiki-helper-2026.8.9-68.zip`（SHA-256 `6ce2dffae766208589f3b9d4b50b031e36872ececc01b1ba922cbfc7faf755dd`）を比較基準とした。19時チェックに営業日単位の「夜担当による値引あり」を追加した。詳細は `CHANGE_REPORT_2026.8.9-69.md`。
+application rootは`work/reviewHeader70/nebiki-helper`。完成69 ZIP `nebiki-helper-2026.8.9-69.zip`（SHA-256 `b00c45ef937abe5a9e8481e2ffe9b982fde3e3c8ed340b9c3db8a9f306efd765`）を比較基準とした。19時チェックの「夜担当による値引あり」を各エリアの進捗行に移した。詳細は `CHANGE_REPORT_2026.8.9-70.md`。
 
 60の符号付きglobal計算と旧snapshot互換、59注意8項目、58減少率表示、57当日global設定、56最終manyのlate15二段階、55秋商品除外/優先復帰、Done取消線/色、52祝日日曜優先、51時計、50lower期限、49夜枠撤去/Review19、46快適補正、48三連休、schema3/SQL/AGENTS/build方式を保持する。
 
@@ -25,7 +25,7 @@ application rootは`work/reviewNight69/nebiki-helper`。完成68 ZIP `nebiki-hel
 
 この作業場所には有効なGit repositoryがない。
 
-- `Get-Location` は `C:\Users\s0a6g\Documents\Codex\2026-09-05\codex-1-agents-md-agents-override-5\work\reviewNight69\nebiki-helper`。
+- `Get-Location` は `C:\Users\s0a6g\Documents\Codex\2026-09-05\codex-1-agents-md-agents-override-5\work\reviewHeader70\nebiki-helper`。
 - application root直下に `.git` なし。
 - 作業workspace root、作業copy親、application rootの `git rev-parse --show-toplevel` はいずれも `fatal: not a git repository`。
 - branch、git status、recent commitは取得不能。
@@ -495,9 +495,14 @@ DB migration、SQL、RLS、grant、trigger、service role、client DELETE機能�
 
 ## 11. そのほかの現行UX
 
+### 9-70 19時チェックの進捗行
+
+- エリア番号、営業日共通の「夜担当による値引あり」、入力済み件数を左から順に表示する。エリア名は次の行。左右の進捗は1行を保ち、幅に応じて中央のラベルを折り返す。文字もタップできる。
+- 変更対象は `src/components/screens/Review19Screen.tsx` の配置。エリア移動中のチェック、残数・評価、訂正・保存、JSON、単日と複数日での扱いは9-69の処理を引き継ぐ。
+
 ### 9-69 19時チェックの夜担当値引
 
-- エリア共通のチェック欄を1つ表示する。新規日はオフ。同じ営業日・セッションの途中再開は既存のドラフト・復元経路で保持する。記録画面から完了後に訂正し、チェックだけを再保存できる。
+- エリア共通のチェック欄を1つ表示する。位置は9-70を参照。新規日はオフ。同じ営業日・セッションの途中再開は既存のドラフト・復元経路で保持する。記録画面から完了後に訂正し、チェックだけを再保存できる。
 - `nightStaffDiscountApplied` は `Review19Result` と `daySnapshot.review19Check` に同じ値を保存する。チェックのみの変更は、元の観測・評価・分析を引き継ぎ、既存の正本・outbox・同期へ更新順を渡す。確定前の訂正はローカルドラフトに留める。旧保存に項目がない場合はオフとして扱い、出力時のコピーだけ明示する。
 - 単日の振り返りには19時の実測残数と本人判定を使う。チェック日は夜担当の値引を含むため、15時・17時の値引だけの結果として解釈しない。
 - 複数日の比較ではチェック日の19時全残数と19時を終点とする減少数・減少率を母数から除外する。15時・17時と15→17時は全日利用できる。19時の本人判定、点数、それらを用いた製造量評価は全日で集計から除外する。
@@ -661,9 +666,9 @@ DB migration、SQL、RLS、grant、trigger、service role、client DELETE機能�
 
 ## 12. 最新releaseの検証結果
 
-- appVersion `2026.8.9-69`、buildId `build-20261130-001837-jst`、schema3。ZIPとSHAは§1を参照。
-- 2日分の集計対象、旧形式、訂正・再出力、全チェック、実ブラウザの結果は `CHANGE_REPORT_2026.8.9-69.md` を参照。
-- 68 ZIPとの比較で他96ソース、SQL9本、AGENTS.md、過去変更報告77本はバイト一致。
+- appVersion `2026.8.9-70`、buildId `build-20261201-202642-jst`、schema3。ZIPとSHAは§1を参照。
+- 進捗行の実画面・操作と全チェックの結果は `CHANGE_REPORT_2026.8.9-70.md` を参照。集計仕様の検証は `CHANGE_REPORT_2026.8.9-69.md` を参照。
+- 69 ZIPとの比較で配置以外の109ソース、SQL9本、AGENTS.md、過去変更報告78本はバイト一致。
 
 ## 13. 既知課題、検討中だが未実装の案
 
@@ -695,6 +700,8 @@ DB migration、SQL、RLS、grant、trigger、service role、client DELETE機能�
 - 実Supabase mutationによる9-19確認。
 
 ## 14. 次セッションが最初に確認するファイル
+
+9-70の進捗行は `src/components/screens/Review19Screen.tsx` を参照。
 
 9-69は `src/domain/review19AnalysisPolicy.ts`、`review19.ts`、`review19Evaluation.ts`、`useNebikiApp.ts` のReview19保存・訂正、`scripts/check-review19-night-staff69.ts` を参照。
 
@@ -741,7 +748,7 @@ DB migration、SQL、RLS、grant、trigger、service role、client DELETE機能�
 1. `AGENTS.md`
 2. `CHATGPT_HANDOFF.md`
 3. `package.json`
-4. `CHANGE_REPORT_2026.8.9-69.md`（比較基準は `CHANGE_REPORT_2026.8.9-68.md`）
+4. `CHANGE_REPORT_2026.8.9-70.md`（比較基準は `CHANGE_REPORT_2026.8.9-69.md`）
 5. `src/domain/dataVersion.ts`
 6. `src/domain/types.ts`
 7. `src/app/App.tsx`、`src/app/AppRouter.tsx`
